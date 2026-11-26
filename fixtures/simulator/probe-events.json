@@ -1,0 +1,233 @@
+{
+  "inputs": [
+    {
+      "action": "click",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "action": "double_click",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "action": "up",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "action": "down",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "action": "long_press",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    },
+    {
+      "action": "long_press_release",
+      "status": 200,
+      "body": "{\"ok\":true}"
+    }
+  ],
+  "probeLines": [
+    {
+      "kind": "audioSummary",
+      "t": 1795736843530,
+      "data": {
+        "audioFrames": 200,
+        "audioBytes": 640000,
+        "roles": {
+          "unknown": 200
+        },
+        "sizes": {
+          "3200": 200
+        },
+        "peak": 283,
+        "nonZeroSamples": 319865
+      }
+    },
+    {
+      "kind": "audioSummary",
+      "t": 1795736845537,
+      "data": {
+        "audioFrames": 220,
+        "audioBytes": 704000,
+        "roles": {
+          "unknown": 220
+        },
+        "sizes": {
+          "3200": 220
+        },
+        "peak": 283,
+        "nonZeroSamples": 351854
+      }
+    },
+    {
+      "kind": "event",
+      "t": 1795736846055,
+      "data": {
+        "keys": [
+          "jsonData",
+          "sysEvent"
+        ],
+        "sysEvent": {
+          "eventSource": 1
+        },
+        "textEvent": null,
+        "listEvent": null,
+        "menuItemClickEvent": null
+      }
+    },
+    {
+      "kind": "event",
+      "t": 1795736846870,
+      "data": {
+        "keys": [
+          "jsonData",
+          "sysEvent"
+        ],
+        "sysEvent": {
+          "eventType": 3,
+          "eventSource": 1
+        },
+        "textEvent": null,
+        "listEvent": null,
+        "menuItemClickEvent": null
+      }
+    },
+    {
+      "kind": "audioSummary",
+      "t": 1795736847534,
+      "data": {
+        "audioFrames": 240,
+        "audioBytes": 768000,
+        "roles": {
+          "unknown": 240
+        },
+        "sizes": {
+          "3200": 240
+        },
+        "peak": 285,
+        "nonZeroSamples": 383844
+      }
+    },
+    {
+      "kind": "event",
+      "t": 1795736847691,
+      "data": {
+        "keys": [
+          "jsonData",
+          "textEvent"
+        ],
+        "sysEvent": null,
+        "textEvent": {
+          "containerID": 1,
+          "containerName": "main",
+          "eventType": 1
+        },
+        "listEvent": null,
+        "menuItemClickEvent": null
+      }
+    },
+    {
+      "kind": "event",
+      "t": 1795736848519,
+      "data": {
+        "keys": [
+          "jsonData",
+          "textEvent"
+        ],
+        "sysEvent": null,
+        "textEvent": {
+          "containerID": 1,
+          "containerName": "main",
+          "eventType": 2
+        },
+        "listEvent": null,
+        "menuItemClickEvent": null
+      }
+    },
+    {
+      "kind": "event",
+      "t": 1795736849342,
+      "data": {
+        "keys": [
+          "jsonData",
+          "sysEvent"
+        ],
+        "sysEvent": {
+          "eventType": 9
+        },
+        "textEvent": null,
+        "listEvent": null,
+        "menuItemClickEvent": null
+      }
+    },
+    {
+      "kind": "audioSummary",
+      "t": 1795736849544,
+      "data": {
+        "audioFrames": 260,
+        "audioBytes": 832000,
+        "roles": {
+          "unknown": 260
+        },
+        "sizes": {
+          "3200": 260
+        },
+        "peak": 285,
+        "nonZeroSamples": 415831
+      }
+    },
+    {
+      "kind": "event",
+      "t": 1795736850974,
+      "data": {
+        "keys": [
+          "jsonData",
+          "sysEvent"
+        ],
+        "sysEvent": {
+          "eventType": 10
+        },
+        "textEvent": null,
+        "listEvent": null,
+        "menuItemClickEvent": null
+      }
+    },
+    {
+      "kind": "audioSummary",
+      "t": 1795736851531,
+      "data": {
+        "audioFrames": 280,
+        "audioBytes": 896000,
+        "roles": {
+          "unknown": 280
+        },
+        "sizes": {
+          "3200": 280
+        },
+        "peak": 285,
+        "nonZeroSamples": 447814
+      }
+    },
+    {
+      "kind": "audioSummary",
+      "t": 1795736853543,
+      "data": {
+        "audioFrames": 300,
+        "audioBytes": 960000,
+        "roles": {
+          "unknown": 300
+        },
+        "sizes": {
+          "3200": 300
+        },
+        "peak": 285,
+        "nonZeroSamples": 479804
+      }
+    }
+  ]
+}
