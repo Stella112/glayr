@@ -25,4 +25,12 @@ Probes (each one: script in `scripts/probe/`, real response saved to `fixtures/`
 
 Probes 5 and 6 need no credentials and run first.
 
+### Results so far
+
+| #   | Result                                                                                                                                   | Changed plan                                                                                                                                                                                                                       |
+| --- | ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5   | **Works.** Template runs on SDK 0.0.16 / simulator 0.9.5. Audio arrives (100 ms frames, real mic signal). No device status, as expected. | Glasses dev server on `127.0.0.1:5191` (5173 is taken locally). Dev panel needs three `SIMULATED SIGNAL` toggles: wearing, speaker role, and long-press source (ring vs temple) — the simulator sends long press without a source. |
+| 6   | **Done.** Paths and fields copied from official docs into `fixtures/bybit-p2p/schema.json`; status 20 = waiting for seller release.      | None. Adapter stays `MOCK`.                                                                                                                                                                                                        |
+| 1–4 | Waiting on `.env` credentials.                                                                                                           | —                                                                                                                                                                                                                                  |
+
 Gate 0: results table (works / doesn't / changed plan) → wait for Maris to confirm.
