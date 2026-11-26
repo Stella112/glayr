@@ -1,0 +1,22 @@
+{
+  "name": "@glayr/glasses",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "pack": "pnpm build && evenhub pack app.json dist",
+    "simulate": "evenhub-simulator http://127.0.0.1:5191"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "^0.0.16"
+  },
+  "devDependencies": {
+    "@evenrealities/evenhub-cli": "^0.2.0",
+    "@evenrealities/evenhub-simulator": "^0.9.5",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.0"
+  }
+}
