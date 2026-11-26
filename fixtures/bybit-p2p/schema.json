@@ -1,0 +1,138 @@
+{
+  "_note": "Field schemas transcribed from Bybit's official docs on 2026-11-27. NOT a captured response: Bybit P2P has no sandbox access for this project. BybitP2PMockAdapter must only emit fields listed here. Example values on the doc pages were not copied.",
+  "statusEnum": {
+    "5": "waiting for chain (only web3)",
+    "10": "waiting for buy pay",
+    "20": "waiting for seller release",
+    "30": "Appealing",
+    "90": "waiting buyer select tokenId",
+    "100": "objectioning",
+    "110": "Waiting for the user to raise an objection"
+  },
+  "envelope": {
+    "_source": "response examples on all three pages",
+    "fields": ["ret_code", "ret_msg", "result", "ext_code", "ext_info", "time_now"]
+  },
+  "endpoints": {
+    "pendingOrders": {
+      "source": "https://bybit-exchange.github.io/docs/p2p/order/pending-order",
+      "method": "POST",
+      "path": "/v5/p2p/order/pending/simplifyList",
+      "request": {
+        "status": { "required": false, "type": "integer" },
+        "beginTime": { "required": false, "type": "string" },
+        "endTime": { "required": false, "type": "string" },
+        "tokenId": { "required": false, "type": "string" },
+        "side": { "required": false, "type": "integer", "enum": { "0": "Buy", "1": "Sell" } },
+        "page": { "required": true, "type": "integer" },
+        "size": { "required": true, "type": "integer", "max": 30 }
+      },
+      "result": {
+        "count": "integer",
+        "items": {
+          "id": "string",
+          "side": "integer",
+          "tokenId": "string",
+          "orderType": "string (ORIGIN | SMALL_COIN | WEB3)",
+          "amount": "string",
+          "currencyId": "string",
+          "price": "string",
+          "fee": "string",
+          "targetNickName": "string",
+          "targetUserId": "string",
+          "targetUserMaskId": "string",
+          "status": "integer (statusEnum)",
+          "createDate": "string",
+          "transferLastSeconds": "string",
+          "userId": "string",
+          "sellerRealName": "string",
+          "buyerRealName": "string",
+          "extension": { "isDelayWithdraw": "boolean", "delayTime": "string", "startTime": "string" }
+        }
+      },
+      "docDiscrepancies": "Response example also contains notifyTokenQuantity, notifyTokenId, selfUnreadMsgCount, appealLastSeconds, judgeInfo, unreadMsgCount, bulkOrderFlag (not in the table)."
+    },
+    "orderDetail": {
+      "source": "https://bybit-exchange.github.io/docs/p2p/order/order-detail",
+      "method": "POST",
+      "path": "/v5/p2p/order/info",
+      "request": { "orderId": { "required": true, "type": "string" } },
+      "result": {
+        "id": "string",
+        "side": "int",
+        "itemId": "string",
+        "userId": "string",
+        "nickName": "string",
+        "makerUserId": "string",
+        "targetUserId": "string",
+        "targetNickName": "string",
+        "targetUserMaskId": "string",
+        "targetConnectInformation": "string",
+        "sellerRealName": "string",
+        "buyerRealName": "string",
+        "tokenId": "string",
+        "currencyId": "string",
+        "price": "string",
+        "quantity": "string",
+        "amount": "string",
+        "paymentType": "int",
+        "transferDate": "string",
+        "status": "int (statusEnum)",
+        "createDate": "string",
+        "paymentTermList": [
+          {
+            "id": "string",
+            "realName": "string",
+            "paymentType": "int",
+            "bankName": "string",
+            "branchName": "string",
+            "accountNo": "string",
+            "qrcode": "string"
+          }
+        ],
+        "remark": "string",
+        "transferLastSeconds": "string",
+        "appealContent": "string",
+        "appealType": "int",
+        "appealNickName": "string",
+        "canAppeal": "string",
+        "confirmedPayTerm": {
+          "id": "string",
+          "realName": "string",
+          "paymentType": "int",
+          "bankName": "string",
+          "branchName": "string",
+          "accountNo": "string",
+          "qrcode": "string"
+        },
+        "makerFee": "string",
+        "takerFee": "string",
+        "extension": { "isDelayWithdraw": "bool", "delayTime": "string", "startTime": "string" },
+        "orderType": "string (ORIGIN | SMALL_COIN | WEB3)",
+        "appealUserId": "string",
+        "notifyTokenId": "string",
+        "notifyTokenQuantity": "string",
+        "cancelReason": "string",
+        "needBuyerExamineCancel": "bool",
+        "usedCoupon": "bool (table says '1: used 2: not used'; example shows false)",
+        "couponTokenId": "string",
+        "couponQuantity": "string",
+        "targetUserType": "string (PERSONAL | ORG)"
+      },
+      "docDiscrepancies": "Response example contains many extra fields not in the table (e.g. payerRealName, accountId, targetFirstName, targetSecondName, realOrderStatus, totalCurrencyAmount). Mock uses table fields only."
+    },
+    "releaseAssets": {
+      "source": "https://bybit-exchange.github.io/docs/p2p/order/release-digital-asset",
+      "method": "POST",
+      "path": "/v5/p2p/order/finish",
+      "request": { "orderId": { "required": true, "type": "string" } },
+      "result": "None (example: result null)",
+      "notes": "No status precondition documented for calling finish. Glayr enforces its own: status 20 + PAID_MATCH + ring hold."
+    }
+  },
+  "notDocumented": [
+    "General Advertiser eligibility requirement",
+    "P2P availability on testnet (examples use api-testnet.bybit.com, but no eligibility statement)",
+    "Status preconditions for /v5/p2p/order/finish"
+  ]
+}
