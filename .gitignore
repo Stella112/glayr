@@ -1,0 +1,17 @@
+node_modules/
+dist/
+build/
+coverage/
+*.log
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite-journal
+*.db
+*.ehpk
+.DS_Store
+.vite/
+contracts/out/
+contracts/cache/
+contracts/broadcast/
