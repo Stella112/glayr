@@ -47,6 +47,8 @@ import {
 
 export const PAIR_CODE_TTL_MS = 10 * 60_000;
 export const HOLD_TO_CONFIRM_MS = 1_500;
+/** How long "NOT RELEASED" stays up before the order countdown redraws (longer than a 2 s glance). */
+export const REFUSED_SHOW_MS = 4_000;
 
 export interface Notifier {
   send(tgUserId: number, text: string): Promise<void>;
@@ -135,6 +137,7 @@ export class GlayrRuntime {
   private pressStartedAt: number | undefined;
   private pendingRefs: string[] = [];
   private lastPollAt = 0;
+  private refusedShownUntil = 0;
   private readonly d: RuntimeDeps;
   private readonly p2p: BybitP2PMockAdapter;
 
@@ -312,7 +315,14 @@ export class GlayrRuntime {
       const s = this.sessions.get(id);
       if (s && !s.tgUserId && (s.pairCodeExpiresAt ?? 0) < now) this.showPairCode(s, now);
     }
-    if (this.order && !this.order.released && this.screen.screen === 'ORDER') this.showOrder();
+    if (
+      this.order &&
+      !this.order.released &&
+      this.screen.screen === 'ORDER' &&
+      now >= this.refusedShownUntil
+    ) {
+      this.showOrder();
+    }
     // Ask Paystack about started payments every 5 s while an order is open (no public webhook URL needed).
     if (this.pendingRefs.length > 0 && now - this.lastPollAt >= 5_000) {
       this.lastPollAt = now;
@@ -719,6 +729,7 @@ export class GlayrRuntime {
     if (!result || result.verdict !== 'PAID_MATCH' || !result.credit) {
       const v = result?.verdict ?? 'NO_ORDER';
       this.show({ screen: 'ORDER', lines: copy.releaseRefused(v), mock: true });
+      this.refusedShownUntil = now + REFUSED_SHOW_MS;
       audit(this.d.db, 'release', 'RELEASE_REFUSED', { order: o.externalId, verdict: v }, now);
       return { ok: false, message: `Not released: ${v}` };
     }

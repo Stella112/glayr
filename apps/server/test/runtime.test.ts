@@ -3,7 +3,7 @@ import type { ServerToGlasses } from '@glayr/shared';
 import { openDb, setTrustedContact, type DB } from '../src/db.ts';
 import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.ts';
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
-import { GlayrRuntime, maskEvidence } from '../src/runtime.ts';
+import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS } from '../src/runtime.ts';
 
 class FakeExchange implements DeadMansSwitchExchange {
   readonly label = 'OKX demo';
@@ -289,6 +289,16 @@ describe('demo step 4 — Release', () => {
     await rt.input(id, 'long_press');
     clock += 2_000;
     await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines).toEqual(['NOT RELEASED', 'PAID_NAME_MISMATCH', 'MOCK']);
+
+    // The countdown redraw must not hide the refusal before it can be read…
+    clock += 1_000;
+    await rt.tick();
+    expect(lastScreen()!.lines[0]).toBe('NOT RELEASED');
+    // …and the order card comes back afterwards.
+    clock += REFUSED_SHOW_MS;
+    await rt.tick();
+    expect(lastScreen()!.lines[1]).toBe('PAID · WRONG NAME');
     expect(rt.release().ok).toBe(false);
   });
 });
