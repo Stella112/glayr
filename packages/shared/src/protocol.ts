@@ -1,0 +1,70 @@
+/**
+ * Glasses ⇄ server WebSocket protocol. The glasses are a thin client (CLAUDE.md §5): they send presence and
+ * input, and render whatever screen the server sends. No exchange key or token ever reaches them.
+ */
+
+export type ScreenName = 'PAIR' | 'HOME' | 'ALERT' | 'ORDER' | 'AWAY_REPORT' | 'SOS_SENT' | 'MEET';
+
+/** Wear signal source. 'none' = the host emitted no device status (the simulator never does). */
+export type WearSource = 'device' | 'simulated' | 'none';
+
+export type InputAction =
+  'tap' | 'double_tap' | 'up' | 'down' | 'long_press' | 'long_press_release';
+
+/** SDK EventSourceType 1/3 = glasses temple R/L, 2 = ring; the simulator sends no source on long press. */
+export type InputSource = 'temple' | 'ring' | 'unknown';
+
+export type GlassesToServer =
+  | { type: 'hello'; sessionId?: string }
+  | { type: 'presence'; isWearing: boolean | null; source: WearSource; ts: number }
+  | { type: 'input'; action: InputAction; source: InputSource; ts: number };
+
+export type ServerToGlasses =
+  | { type: 'session'; sessionId: string; paired: boolean }
+  | { type: 'screen'; screen: ScreenName; lines: readonly string[]; mock: boolean };
+
+export const PRESENCE_INTERVAL_MS = 5_000;
+
+export function parseGlassesMessage(raw: string): GlassesToServer | null {
+  let m: unknown;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!m || typeof m !== 'object') return null;
+  const o = m as Record<string, unknown>;
+  switch (o.type) {
+    case 'hello':
+      return typeof o.sessionId === 'string' && o.sessionId.length <= 64
+        ? { type: 'hello', sessionId: o.sessionId }
+        : { type: 'hello' };
+    case 'presence':
+      if (!['device', 'simulated', 'none'].includes(o.source as string)) return null;
+      if (!(o.isWearing === null || typeof o.isWearing === 'boolean')) return null;
+      return {
+        type: 'presence',
+        isWearing: o.isWearing,
+        source: o.source as WearSource,
+        ts: Number(o.ts) || 0,
+      };
+    case 'input':
+      if (
+        !['tap', 'double_tap', 'up', 'down', 'long_press', 'long_press_release'].includes(
+          o.action as string,
+        )
+      ) {
+        return null;
+      }
+      return {
+        type: 'input',
+        action: o.action as InputAction,
+        source: ['temple', 'ring'].includes(o.source as string)
+          ? (o.source as InputSource)
+          : 'unknown',
+        ts: Number(o.ts) || 0,
+      };
+    default:
+      return null;
+  }
+}
