@@ -363,5 +363,13 @@ describe('Release with Paystack test payments (fake Paystack)', () => {
     const replay = await rt.replayPayment(`GLAYR-${r.order.externalId}`);
     expect(replay!.verdict).toBe('REUSED_REF');
     expect(lastScreen()!.lines[1]).toBe('REUSED REFERENCE');
+
+    // Tap and hold on that order must keep the reason: reused proof, not "no money".
+    await rt.input(id, 'tap');
+    expect(lastScreen()!.lines[1]).toBe('REUSED REFERENCE');
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines).toEqual(['NOT RELEASED', 'REUSED_REF', 'MOCK']);
   });
 });

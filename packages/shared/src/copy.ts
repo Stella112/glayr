@@ -142,7 +142,8 @@ export const copy = {
 
   releaseWaiting: (): Lines => ['Waiting for payment', 'Tap: check · Hold: release'],
 
-  releaseRefused: (verdict: string): Lines => ['NOT RELEASED', clip(verdict, MAX_CHARS)],
+  releaseRefused: (verdict: string, mock = true): Lines =>
+    withMock(['NOT RELEASED', clip(verdict, MAX_CHARS)], mock),
 
   offline: (): Lines => ['GLAYR · offline', 'Reconnecting to server…'],
 

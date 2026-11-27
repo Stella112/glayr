@@ -649,7 +649,10 @@ export class GlayrRuntime {
   checkPayment(): ReleaseResult | undefined {
     const o = this.order;
     if (!o) return undefined;
-    const result = matchCredit(o, listCredits(this.d.db), dbLedger(this.d.db));
+    let result = matchCredit(o, listCredits(this.d.db), dbLedger(this.d.db));
+    // A reused proof of payment was already presented for this order. The matcher skips that old credit
+    // (it predates the order), so "no credit" must not erase the reason; a real new payment still can.
+    if (result.verdict === 'NO_CREDIT' && o.last?.verdict === 'REUSED_REF') result = o.last;
     o.last = result;
     saveVerdict(this.d.db, 'release', o.externalId, result.verdict, result.reasons, this.d.now());
     audit(
