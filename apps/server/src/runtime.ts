@@ -38,6 +38,7 @@ import {
 import { matchCredit, type ReleaseResult } from './engines/release.ts';
 import { TradeEngine, type TradeEvent, type WearSignalSource } from './engines/trade.ts';
 import { parseChargeSuccess } from './paystackWebhook.ts';
+import type { ReceiptStore } from './receipts.ts';
 import {
   checkClaims,
   type TruthReport,
@@ -110,6 +111,10 @@ export interface RuntimeDeps {
   };
   /** Paystack customer used as the demo buyer (its name is the MOCK payer name). */
   demoPayerEmail?: string;
+  /** P1-4: signs away reports, verdicts, releases and SOS messages. */
+  receipts?: ReceiptStore;
+  /** Base URL printed in receipt verify links. */
+  publicBaseUrl?: string;
 }
 
 const SHORT_FINDING: Record<string, string> = {
@@ -281,6 +286,14 @@ export class GlayrRuntime {
     this.d.notifier.send(this.ownerTgId, text).catch(() => undefined);
   }
 
+  /** Appends a signed receipt line (P1-4) when receipts are configured. The payload must be masked. */
+  private signed(text: string, kind: string, payload: unknown): string {
+    if (!this.d.receipts) return text;
+    const r = this.d.receipts.issue(kind, payload, this.d.now());
+    const base = this.d.publicBaseUrl ?? 'http://127.0.0.1:8787';
+    return `${text}\n\n${this.d.receipts.telegramLine(r, base)}`;
+  }
+
   // ── presence and Trade ───────────────────────────────────────────────────────────────────────────────
 
   /** Presence ping from the glasses. Freshness always comes from the glasses; the value may be SIMULATED. */
@@ -398,15 +411,19 @@ export class GlayrRuntime {
         });
         this.show({ screen: 'AWAY_REPORT', lines, mock: false });
         this.notifyOwner(
-          [
-            'Back. Away report:',
-            `• away ${Math.round(r.awayMs / 1000)} s`,
-            `• ${r.cancelled} order(s) cancelled${r.cancelFailed ? ' (exchange timer)' : ''}`,
-            r.pricePct !== undefined
-              ? `• price ${r.pricePct >= 0 ? '+' : ''}${r.pricePct.toFixed(2)}%`
-              : '• price unavailable',
-            `• open positions: ${r.positionsOpen}`,
-          ].join('\n'),
+          this.signed(
+            [
+              'Back. Away report:',
+              `• away ${Math.round(r.awayMs / 1000)} s`,
+              `• ${r.cancelled} order(s) cancelled${r.cancelFailed ? ' (exchange timer)' : ''}`,
+              r.pricePct !== undefined
+                ? `• price ${r.pricePct >= 0 ? '+' : ''}${r.pricePct.toFixed(2)}%`
+                : '• price unavailable',
+              `• open positions: ${r.positionsOpen}`,
+            ].join('\n'),
+            'away_report',
+            r,
+          ),
         );
         break;
       }
@@ -525,7 +542,19 @@ export class GlayrRuntime {
       '',
       `Evidence #${evidenceId} saved (masked). On the glasses: tap = mark scam, hold = SOS.`,
     );
-    return lines.join('\n');
+    return this.signed(lines.join('\n'), 'verdict', {
+      evidence: evidenceId,
+      risk: guard.risk,
+      codes: guard.codes,
+      brand: guard.brand ?? null,
+      truth: truth
+        ? {
+            verdict: truth.verdict,
+            usesMock: truth.usesMock,
+            claims: truth.claims.map((c) => ({ claim: c.claim, result: c.result, mock: c.mock })),
+          }
+        : null,
+    });
   }
 
   // ── Release ──────────────────────────────────────────────────────────────────────────────────────────
@@ -669,11 +698,15 @@ export class GlayrRuntime {
       );
       this.showOrder();
       this.notifyOwner(
-        [
-          `Order ${o.externalId} [Bybit P2P: MOCK]`,
-          'This payment reference was already used for another order. Do not release.',
-          ...result.reasons.map((r) => `• ${r}`),
-        ].join('\n'),
+        this.signed(
+          [
+            `Order ${o.externalId} [Bybit P2P: MOCK]`,
+            'This payment reference was already used for another order. Do not release.',
+            ...result.reasons.map((r) => `• ${r}`),
+          ].join('\n'),
+          'release_verdict',
+          { order: o.externalId, verdict: 'REUSED_REF', ref: c.reference, mock: true },
+        ),
       );
       return { stored, result };
     }
@@ -707,11 +740,21 @@ export class GlayrRuntime {
       REUSED_REF: 'This payment reference was already used for another order. Do not release.',
     };
     this.notifyOwner(
-      [
-        `Order ${o.externalId} [Bybit P2P: MOCK]`,
-        text[result.verdict] ?? result.verdict,
-        ...result.reasons.map((r) => `• ${r}`),
-      ].join('\n'),
+      this.signed(
+        [
+          `Order ${o.externalId} [Bybit P2P: MOCK]`,
+          text[result.verdict] ?? result.verdict,
+          ...result.reasons.map((r) => `• ${r}`),
+        ].join('\n'),
+        'release_verdict',
+        {
+          order: o.externalId,
+          verdict: result.verdict,
+          ref: result.credit?.reference ?? null,
+          payerNameMock: result.senderNameIsMock ?? null,
+          mock: true,
+        },
+      ),
     );
     return result;
   }
@@ -780,7 +823,11 @@ export class GlayrRuntime {
     );
     this.show({ screen: 'ORDER', lines: copy.releaseDone(true), mock: true });
     this.notifyOwner(
-      `Released order ${o.externalId} [Bybit P2P: MOCK]. Payment ${result.credit.reference} is now consumed and cannot be reused.`,
+      this.signed(
+        `Released order ${o.externalId} [Bybit P2P: MOCK]. Payment ${result.credit.reference} is now consumed and cannot be reused.`,
+        'release',
+        { order: o.externalId, ref: result.credit.reference, mock: true },
+      ),
     );
     return { ok: true, message: 'Released (MOCK order/finish).' };
   }
@@ -809,7 +856,14 @@ export class GlayrRuntime {
     ]
       .filter(Boolean)
       .join('\n');
-    await this.d.notifier.send(row.c, text);
+    await this.d.notifier.send(
+      row.c,
+      this.signed(text, 'sos', {
+        evidence: a?.evidenceId ?? null,
+        risk: a?.guard.risk ?? null,
+        brand: a?.brand ?? null,
+      }),
+    );
     audit(this.d.db, 'sos', 'SENT', { evidence: a?.evidenceId }, now);
     this.show({ screen: 'SOS_SENT', lines: copy.sosSent(), mock: false });
     this.notifyOwner('SOS sent to your trusted contact.');

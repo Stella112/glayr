@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { assertSafeBoot, parseDotEnv } from '@glayr/shared';
+import { assertSafeBoot, parseDotEnv, parseHexKey32 } from '@glayr/shared';
 import { OkxDemoAdapter, PaystackTestAdapter } from '@glayr/adapters';
 import type { WebSocket } from 'ws';
 import { buildApp, makeGlassesSender } from './app.ts';
@@ -12,6 +12,7 @@ import { createBot } from './bot.ts';
 import { openDb } from './db.ts';
 import { TradeEngine } from './engines/trade.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
+import { ReceiptStore } from './receipts.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
 // Read .env with the shared parser (Node's --env-file truncates values containing '#').
@@ -22,6 +23,9 @@ const env: Record<string, string | undefined> = {
   ...process.env,
 };
 assertSafeBoot(env);
+// Both 32-byte keys are required: no unsigned receipts, no unencrypted exchange keys.
+const receiptKey = Buffer.from(parseHexKey32('RECEIPT_HMAC_KEY', env.RECEIPT_HMAC_KEY));
+parseHexKey32('MASTER_KEY', env.MASTER_KEY);
 
 const need = (k: string): string => {
   const v = env[k];
@@ -50,6 +54,8 @@ const trade = new TradeEngine(okx, {
 });
 
 const sockets = new Map<string, WebSocket>();
+const receipts = new ReceiptStore(db, receiptKey);
+const publicBaseUrl = env.PUBLIC_SERVER_URL || `http://127.0.0.1:${port}`;
 // The bot needs the runtime and the runtime needs the bot's notifier: bind lazily.
 let notifier: Notifier = { send: async () => undefined };
 const runtime = new GlayrRuntime({
@@ -66,6 +72,8 @@ const runtime = new GlayrRuntime({
   ...(env.GLAYR_DEMO_PAYER_EMAIL ? { demoPayerEmail: env.GLAYR_DEMO_PAYER_EMAIL } : {}),
   // Watch feeds (P1-2) fill the blocklist later; the official allowlist starts empty (CLAUDE.md §1.1).
   guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+  receipts,
+  publicBaseUrl,
 });
 
 const { bot, notifier: botNotifier } = createBot(need('TELEGRAM_BOT_TOKEN'), runtime, db);
@@ -89,6 +97,7 @@ const app = await buildApp({
   ...(env.PAYSTACK_WEBHOOK_SECRET ? { paystackSigningSecret: env.PAYSTACK_WEBHOOK_SECRET } : {}),
   dev,
   devActions: { placeDemoOrders },
+  receipts,
 });
 
 await app.listen({ host: '127.0.0.1', port });

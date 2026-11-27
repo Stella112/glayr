@@ -7,6 +7,7 @@ import { openDb } from '../src/db.ts';
 import { TradeEngine } from '../src/engines/trade.ts';
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
 import { GlayrRuntime } from '../src/runtime.ts';
+import { ReceiptStore } from '../src/receipts.ts';
 
 const SK = 'sk_test_' + 'x'.repeat(40);
 const WHSEC = 'whsec_testsecret';
@@ -143,5 +144,37 @@ describe('dev panel', () => {
     const prod = await buildApp({ runtime, sockets: new Map(), dev: false });
     expect((await prod.inject({ method: 'GET', url: '/dev' })).statusCode).toBe(404);
     await prod.close();
+  });
+});
+
+describe('GET /verify/:id (P1-4)', () => {
+  it('valid receipt → 200; tampered signature → 409; unknown → 409; bad id → 400', async () => {
+    const db = openDb(':memory:');
+    const receipts = new ReceiptStore(db, Buffer.from('44'.repeat(32), 'hex'));
+    const sockets = new Map<string, WebSocket>();
+    const rt = new GlayrRuntime({
+      db,
+      now: Date.now,
+      notifier: { send: async () => {} },
+      sendToGlasses: makeGlassesSender(sockets),
+      trade: new TradeEngine(exchange, {
+        heartbeatIntervalS: 30,
+        windowS: 60,
+        presenceTimeoutS: 15,
+      }),
+      truthSource: exchange,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+    });
+    const a = await buildApp({ runtime: rt, sockets, dev: false, receipts });
+    const r = receipts.issue('sos', { evidence: 1 }, 1000);
+    const ok = await a.inject({ method: 'GET', url: `/verify/${r.id}?sig=${r.signature}` });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ valid: true, kind: 'sos' });
+    const bad = await a.inject({ method: 'GET', url: `/verify/${r.id}?sig=${'0'.repeat(64)}` });
+    expect(bad.statusCode).toBe(409);
+    expect((await a.inject({ method: 'GET', url: '/verify/999' })).statusCode).toBe(409);
+    expect((await a.inject({ method: 'GET', url: '/verify/abc' })).statusCode).toBe(400);
+    await a.close();
   });
 });

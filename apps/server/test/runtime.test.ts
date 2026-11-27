@@ -4,6 +4,7 @@ import { openDb, setTrustedContact, type DB } from '../src/db.ts';
 import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.ts';
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
 import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS } from '../src/runtime.ts';
+import { ReceiptStore } from '../src/receipts.ts';
 
 class FakeExchange implements DeadMansSwitchExchange {
   readonly label = 'OKX demo';
@@ -399,5 +400,76 @@ describe('Release with Paystack test payments (fake Paystack)', () => {
     clock += 1_600;
     await rt.input(id, 'long_press_release');
     expect(lastScreen()!.lines).toEqual(['NOT RELEASED', 'REUSED_REF', 'MOCK']);
+  });
+});
+
+describe('signed receipts on Telegram messages (P1-4)', () => {
+  const KEY = Buffer.from('33'.repeat(32), 'hex');
+  let store: ReceiptStore;
+  beforeEach(() => {
+    store = new ReceiptStore(db, KEY);
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      receipts: store,
+      publicBaseUrl: 'https://glayr.test',
+    });
+  });
+
+  const receiptOf = (text: string) => {
+    const m = /Receipt #(\d+) .*\/verify\/(\d+)\?sig=([0-9a-f]{64})/.exec(text);
+    expect(m, text).not.toBeNull();
+    return { id: Number(m![2]), sig: m![3]! };
+  };
+
+  it('Guard verdict reply and SOS carry receipts that verify; an edited signature fails', async () => {
+    const id = pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    const reply = await rt.handleForward(OWNER, {
+      text: 'Hello, this is Bybit Support. A withdrawal of 2,450 USDT is pending. Reply in 10 minutes to cancel.',
+      chatId: '1',
+      messageId: '7',
+    });
+    const v = receiptOf(reply);
+    expect(store.verify(v.id, v.sig)).toMatchObject({ valid: true, kind: 'verdict' });
+
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    const sos = sent.find((s) => s.to === CONTACT)!;
+    const r = receiptOf(sos.text);
+    expect(store.verify(r.id, r.sig)).toMatchObject({ valid: true, kind: 'sos' });
+    expect(
+      store.verify(
+        r.id,
+        r.sig.replace(/.$/, (c) => (c === '0' ? '1' : '0')),
+      ),
+    ).toMatchObject({
+      valid: false,
+    });
+  });
+
+  it('release verdicts carry a receipt', () => {
+    pairedSession();
+    rt.openP2POrder(250_000, 'Ada Okafor');
+    rt.checkPayment();
+    const msg = sent.filter((s) => s.to === OWNER).at(-1)!.text;
+    const r = receiptOf(msg);
+    expect(store.verify(r.id, r.sig)).toMatchObject({
+      valid: true,
+      kind: 'release_verdict',
+      payload: { verdict: 'NO_CREDIT', mock: true },
+    });
   });
 });

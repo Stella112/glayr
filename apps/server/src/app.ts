@@ -12,6 +12,7 @@ import { verifyLegacySignature, verifyPaystackSignature } from './engines/paysta
 import type { GlayrRuntime } from './runtime.ts';
 import { parseChargeSuccess } from './paystackWebhook.ts';
 import { devPanelHtml } from './devPanel.ts';
+import type { ReceiptStore } from './receipts.ts';
 
 export interface AppOptions {
   runtime: GlayrRuntime;
@@ -23,6 +24,8 @@ export interface AppOptions {
     placeDemoOrders?: () => Promise<string>;
   };
   now?: () => number;
+  /** P1-4: public receipt check. */
+  receipts?: ReceiptStore;
 }
 
 /** Sends a message to one glasses session if it is connected. */
@@ -44,6 +47,17 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   );
 
   app.get('/health', async () => ({ ok: true }));
+
+  // P1-4: anyone holding a receipt message can check it. Payloads are masked when issued.
+  app.get('/verify/:id', async (req, reply) => {
+    if (!o.receipts) return reply.code(404).send({ valid: false, reason: 'receipts not enabled' });
+    const id = Number((req.params as { id: string }).id);
+    const sig = (req.query as { sig?: string }).sig;
+    if (!Number.isInteger(id) || id <= 0)
+      return reply.code(400).send({ valid: false, reason: 'bad id' });
+    const r = o.receipts.verify(id, typeof sig === 'string' ? sig : undefined);
+    return reply.code(r.valid ? 200 : 409).send(r);
+  });
 
   app.register(async (scope) => {
     scope.get('/ws', { websocket: true }, (socket) => {
