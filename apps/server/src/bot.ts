@@ -1,0 +1,173 @@
+/**
+ * Glayr Telegram bot (grammY, long polling). Glayr only reads and drafts; it never acts on the user's Telegram
+ * account (CLAUDE.md §1.4).
+ * VERIFIED: node_modules/grammy (1.48.0) out/bot.d.ts — Bot, command(), on(), start(); out/core/api.d.ts sendMessage.
+ * VERIFIED: node_modules/@grammyjs/types (5.2.0) message.d.ts — Message.forward_origin (MessageOrigin),
+ *   MessageOriginHiddenUser.sender_user_name, Contact.user_id; Bot API 10.5 MessageOrigin types user/hidden_user/chat/channel.
+ */
+import { Bot } from 'grammy';
+import type { MessageOrigin } from 'grammy/types';
+import { setTrustedContact, upsertUser, type DB } from './db.ts';
+import type { GuardInput } from './engines/guard.ts';
+import type { GlayrRuntime, Notifier } from './runtime.ts';
+
+const HELP = [
+  'Glayr — your phone can be faked, your glasses can’t.',
+  '',
+  '/pair 123456 — pair the code shown on your glasses',
+  '/status — what Glayr is doing now',
+  '/arm — orders stay live only while your glasses are on',
+  '/disarm — turn the exchange timer off',
+  '/kill — cancel all open demo orders now',
+  '/contact — set your trusted contact for SOS',
+  '/p2p 250000 Ada Okafor — open a demo P2P order [Bybit P2P: MOCK]',
+  '',
+  'Got a suspicious DM? Forward it here. Glayr checks it and shows the result on your glasses.',
+  'Testnet / demo accounts only. Glayr never moves your funds, Stars or gifts.',
+].join('\n');
+
+/** Sender details from forward_origin (Bot API: MessageOrigin). */
+export function senderFromOrigin(o: MessageOrigin | undefined): GuardInput['sender'] | undefined {
+  if (!o) return undefined;
+  switch (o.type) {
+    case 'user': {
+      const u = o.sender_user;
+      const displayName = [u.first_name, u.last_name].filter(Boolean).join(' ');
+      return { ...(u.username ? { username: u.username } : {}), displayName };
+    }
+    case 'hidden_user':
+      return { displayName: o.sender_user_name, hidden: true };
+    case 'chat':
+      return {
+        ...(o.sender_chat.username ? { username: o.sender_chat.username } : {}),
+        ...('title' in o.sender_chat && o.sender_chat.title
+          ? { displayName: o.sender_chat.title }
+          : {}),
+      };
+    case 'channel':
+      return {
+        ...(o.chat.username ? { username: o.chat.username } : {}),
+        ...('title' in o.chat && o.chat.title ? { displayName: o.chat.title } : {}),
+      };
+    default:
+      return undefined;
+  }
+}
+
+export function createBot(
+  token: string,
+  runtime: GlayrRuntime,
+  db: DB,
+): { bot: Bot; notifier: Notifier } {
+  const bot = new Bot(token);
+  const notifier: Notifier = {
+    async send(tgUserId, text) {
+      await bot.api.sendMessage(tgUserId, text);
+    },
+  };
+
+  const ownerOnly = (id: number | undefined): string | null => {
+    if (id === undefined) return 'No user.';
+    if (runtime.owner() === undefined)
+      return 'Pair your glasses first: /pair <code shown on the glasses>.';
+    if (!runtime.isOwner(id)) return 'These glasses are paired to another account.';
+    return null;
+  };
+
+  bot.command('start', async (ctx) => {
+    if (ctx.from) upsertUser(db, ctx.from.id);
+    await ctx.reply(HELP);
+  });
+  bot.command('help', (ctx) => ctx.reply(HELP));
+
+  bot.command('pair', async (ctx) => {
+    if (!ctx.from) return;
+    const code = ctx.match.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code))
+      return void (await ctx.reply('Send /pair followed by the 6-digit code on your glasses.'));
+    const r = runtime.pair(ctx.from.id, code);
+    await ctx.reply(r.ok ? 'Paired. Your glasses now show Glayr HOME.' : r.reason);
+  });
+
+  bot.command('status', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const s = runtime.currentScreen();
+    const sim =
+      runtime.sim.wearing === null
+        ? ''
+        : `\nWear signal: SIMULATED (${runtime.sim.wearing ? 'on' : 'off'})`;
+    await ctx.reply(
+      `Glasses show [${s.screen}${s.mock ? ' · MOCK' : ''}]:\n${s.lines.join('\n')}${sim}`,
+    );
+  });
+
+  bot.command('arm', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    await ctx.reply(deny ?? (await runtime.arm()));
+  });
+  bot.command('disarm', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    await ctx.reply(deny ?? (await runtime.disarm()));
+  });
+  bot.command('kill', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    await ctx.reply(deny ?? (await runtime.kill()));
+  });
+
+  bot.command('contact', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    await ctx.reply(
+      'Share your trusted contact with me: tap 📎 → Contact and pick them. They must have sent /start to this bot so Glayr can message them.',
+    );
+  });
+
+  bot.on('message:contact', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const uid = ctx.message.contact.user_id;
+    if (!uid)
+      return void (await ctx.reply(
+        'That contact is not a Telegram user. Pick someone who uses Telegram.',
+      ));
+    upsertUser(db, uid);
+    setTrustedContact(db, ctx.from.id, uid);
+    await ctx.reply('Trusted contact saved. A hold on any glasses alert sends them an SOS.');
+  });
+
+  bot.command('p2p', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const m = ctx.match.trim().match(/^(\d{1,9})\s+(.{3,60})$/);
+    if (!m) return void (await ctx.reply('Usage: /p2p 250000 Ada Okafor'));
+    const o = runtime.openP2POrder(Number(m[1]), m[2]!.trim());
+    await ctx.reply(
+      `Demo P2P order ${o.externalId} opened [Bybit P2P: MOCK]. It is on your glasses now.`,
+    );
+  });
+
+  bot.on('message:forward_origin', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const text = ctx.message.text ?? ctx.message.caption ?? '';
+    if (!text) return void (await ctx.reply('Glayr can only check text messages for now.'));
+    const sender = senderFromOrigin(ctx.message.forward_origin);
+    const reply = await runtime.handleForward(ctx.from.id, {
+      text,
+      chatId: String(ctx.chat.id),
+      messageId: String(ctx.message.message_id),
+      ...(sender ? { sender } : {}),
+    });
+    await ctx.reply(reply);
+  });
+
+  bot.catch((err) => {
+    // Never log message bodies or tokens (CLAUDE.md §1.4).
+    console.error(
+      `[bot] ${err.error instanceof Error ? err.error.message : 'error'} (update ${err.ctx.update.update_id})`,
+    );
+  });
+
+  return { bot, notifier };
+}

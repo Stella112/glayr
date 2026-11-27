@@ -1,0 +1,106 @@
+/**
+ * Glayr server entry point. Run: pnpm --filter @glayr/server dev  (loads ../../.env).
+ * The safety guard runs before anything else and the process refuses to start on any unsafe config.
+ */
+import { assertSafeBoot } from '@glayr/shared';
+import { OkxDemoAdapter } from '@glayr/adapters';
+import type { WebSocket } from 'ws';
+import { buildApp, makeGlassesSender } from './app.ts';
+import { createBot } from './bot.ts';
+import { openDb } from './db.ts';
+import { TradeEngine } from './engines/trade.ts';
+import { MockWalletHistoryAdapter } from './engines/truth.ts';
+import { GlayrRuntime, type Notifier } from './runtime.ts';
+
+const env = process.env;
+assertSafeBoot(env);
+
+const need = (k: string): string => {
+  const v = env[k];
+  if (!v) throw new Error(`${k} missing in .env`);
+  return v;
+};
+const num = (k: string, d: number): number => {
+  const v = Number(env[k]);
+  return Number.isFinite(v) && v > 0 ? v : d;
+};
+
+const dev = env.NODE_ENV === 'development';
+const port = num('SERVER_PORT', 8787);
+const db = openDb(env.GLAYR_DB ?? 'glayr.sqlite');
+
+const okx = new OkxDemoAdapter({
+  apiKey: need('OKX_DEMO_API_KEY'),
+  secret: need('OKX_DEMO_API_SECRET'),
+  passphrase: need('OKX_DEMO_PASSPHRASE'),
+});
+
+const trade = new TradeEngine(okx, {
+  heartbeatIntervalS: num('TRADE_HEARTBEAT_INTERVAL_S', 30),
+  windowS: num('TRADE_WINDOW_S', 60),
+  presenceTimeoutS: num('PRESENCE_TIMEOUT_S', 15),
+});
+
+const sockets = new Map<string, WebSocket>();
+// The bot needs the runtime and the runtime needs the bot's notifier: bind lazily.
+let notifier: Notifier = { send: async () => undefined };
+const runtime = new GlayrRuntime({
+  db,
+  now: Date.now,
+  notifier: { send: (to, text) => notifier.send(to, text) },
+  sendToGlasses: makeGlassesSender(sockets),
+  trade,
+  truthSource: okx,
+  wallet: new MockWalletHistoryAdapter(),
+  // Watch feeds (P1-2) fill the blocklist later; the official allowlist starts empty (CLAUDE.md §1.1).
+  guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+});
+
+const { bot, notifier: botNotifier } = createBot(need('TELEGRAM_BOT_TOKEN'), runtime, db);
+notifier = botNotifier;
+
+/** Demo helper: two resting buy limits ~20 % below market, ~10 USDT each (same plan as the Phase 0 probe). */
+async function placeDemoOrders(): Promise<string> {
+  const price = await okx.lastPrice();
+  if (!price) return 'No price from OKX.';
+  const px = (Math.floor(price * 0.8 * 10) / 10).toFixed(1);
+  const sz = (Math.ceil((10 / Number(px)) * 1e8) / 1e8).toFixed(8);
+  const ids: string[] = [];
+  for (let i = 0; i < 2; i++) ids.push(await okx.placeLimit('buy', px, sz));
+  return `Placed ${ids.length} OKX demo buy orders at ${px} (size ${sz}).`;
+}
+
+const app = await buildApp({
+  runtime,
+  sockets,
+  ...(env.PAYSTACK_TEST_SECRET_KEY ? { paystackSecretKey: env.PAYSTACK_TEST_SECRET_KEY } : {}),
+  ...(env.PAYSTACK_WEBHOOK_SECRET ? { paystackSigningSecret: env.PAYSTACK_WEBHOOK_SECRET } : {}),
+  dev,
+  devActions: { placeDemoOrders },
+});
+
+await app.listen({ host: '127.0.0.1', port });
+console.log(`[glayr] server on http://127.0.0.1:${port}${dev ? `  (dev panel: /dev)` : ''}`);
+
+const ticker = setInterval(() => {
+  runtime.tick().catch((e: unknown) => console.error('[glayr] tick failed:', (e as Error).message));
+}, 1000);
+
+bot.start({ drop_pending_updates: false }).catch((e: unknown) => {
+  console.error('[glayr] bot stopped:', (e as Error).message);
+});
+console.log('[glayr] Telegram bot polling');
+
+async function shutdown(sig: string): Promise<void> {
+  // Deliberately NO disarm here: if the server goes down while ARMED, the exchange must cancel by itself.
+  console.log(
+    `[glayr] ${sig}: stopping. Exchange timer left as-is (it fires on its own if armed).`,
+  );
+  clearInterval(ticker);
+  await bot.stop().catch(() => undefined);
+  await app.close().catch(() => undefined);
+  db.close();
+  process.exit(0);
+}
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
