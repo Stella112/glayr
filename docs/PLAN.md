@@ -119,3 +119,11 @@ had started the bot). Second forward: `21:32:02.233 GUARD HIGH` + `truth CLAIM_F
 without error (no catch in `bot.ts` notifier), so Telegram accepted the SOS for the contact.
 Found on the way: a double tap on HOME closes the glasses app (by design, `shutDownPageContainer(1)`); reload the page
 to bring it back.
+
+**P0-6 `/kill` — DoD met (2026-11-27, live OKX demo):** 2 demo orders placed and armed at 21:35:00 (OKX direct query:
+2 open). Maris sent `/kill` → `21:38:23 trade ARMED→DISARMED` → OKX direct query at 21:38:44: **0** open orders.
+(The kill's own audit row, with the cancelled count, was added right after this run.)
+
+**P0-2 Guard — "glasses alert within 5 s of the forward" met (2026-11-27):** `21:38:32.932 guard ALERT_SHOWN
+{sinceForwardMs: 2932}`, measured from Telegram's `Message.date` (whole seconds, so the true time is 1.9–2.9 s); about
+1.6 s of it is Truth's live OKX check.
