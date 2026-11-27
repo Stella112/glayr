@@ -1,2 +1,2 @@
-export * from './safety.js';
-export * from './privacy.js';
+export * from './safety.ts';
+export * from './privacy.ts';

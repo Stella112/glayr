@@ -8,7 +8,7 @@ import {
   assertOkxDemoHeaders,
   assertPaystackTestKey,
   assertSafeBoot,
-} from '../src/safety.js';
+} from '../src/safety.ts';
 
 describe('assertAllowedUrl', () => {
   it.each([

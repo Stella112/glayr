@@ -4,7 +4,7 @@ Deadline: **Sun 29 Nov 2026, 23:59 Dubai (GMT+4) = 19:59 UTC.** Started scaffold
 That leaves roughly two days, so the cut order in CLAUDE.md §11 is expected to bite: P2 → Meet → Shield →
 Watch get dropped first. Tests for P0 and the safety guard are never cut.
 
-## Phase 0 — Feasibility (current)
+## Phase 0 — Feasibility (done; Gate 0 confirmed by Maris 2026-11-27)
 
 Done:
 
@@ -52,3 +52,25 @@ Gate 0: results table (works / doesn't / changed plan) → wait for Maris to con
       question is already answered.
 - [ ] Forward test: Maris forwards one message to the bot → re-run `node scripts/probe/telegram.mjs` to capture
       a real `forward_origin`.
+
+## Phase 1 — P0 features (current, started 2026-11-27)
+
+Order is chosen so every step can be tested on its own, and the demo path (CLAUDE.md §10 steps 2–4) works as
+early as possible. Binance stays an adapter interface with tests; its live wiring comes after the OKX path is done.
+
+| #   | Step                                                                                                                    | Files                                                                  | Tests                                                 |
+| --- | ----------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------- |
+| 1   | Server package: Fastify, `@fastify/websocket`, `better-sqlite3`, grammY, `zod`                                          | `apps/server/`                                                         | boot test (safety guard runs first)                   |
+| 2   | Glasses copy (≤ 4 lines × 32 chars)                                                                                     | `packages/shared/src/copy.ts`                                          | every string checked against the limits               |
+| 3   | Trade state machine (pure, injected clock + exchange)                                                                   | `apps/server/src/engines/trade.ts`                                     | every transition, heartbeat timing, fail-closed rules |
+| 4   | OKX demo adapter: place/list/cancel orders, `cancel-all-after` 10–120 s, rate-limit retry on `50011`                    | `packages/adapters/src/okx.ts`                                         | signing unit test; live test skipped without keys     |
+| 5   | Guard detector + ≥ 20 synthetic samples                                                                                 | `apps/server/src/engines/guard.ts`, `fixtures/guard/`                  | labelled samples                                      |
+| 6   | Release matcher + name normalizer + Paystack signature checks (both schemes)                                            | `apps/server/src/engines/release.ts`, `nameMatch.ts`, `paystackSig.ts` | ≥ 15 matcher cases                                    |
+| 7   | Truth engine: OKX reads + `MockWalletHistoryAdapter` (MOCK)                                                             | `apps/server/src/engines/truth.ts`                                     | verdict cases                                         |
+| 8   | SQLite schema (CLAUDE.md §8) + audit log                                                                                | `apps/server/src/db.ts`                                                | migration + unique constraints                        |
+| 9   | WS hub (presence, input), pairing codes, dev panel `/dev/state` (SIMULATED SIGNAL: wearing, speaker, long-press source) | `apps/server/src/`                                                     | pairing + presence-timeout tests                      |
+| 10  | Bot: `/start /status /arm /disarm /kill /contact /help` + forward handler → Guard → Truth → glasses                     | `apps/server/src/bot/`                                                 | handler unit tests with captured update shapes        |
+| 11  | Glasses shell: PAIR, HOME, ALERT, ORDER, AWAY_REPORT, SOS_SENT screens; input map; presence ping                        | `apps/glasses/src/`                                                    | screenshots via automation port into `docs/screens/`  |
+| 12  | Paystack test-card flow: verify endpoints in docs, then `transaction/initialize` + test card + webhook                  | `packages/adapters/src/paystack.ts`                                    | webhook replay from captured fixture                  |
+
+Gate 1: demo steps 2–4 (Trade, Guard + Truth, Release) run end to end in the simulator; `pnpm test` green.

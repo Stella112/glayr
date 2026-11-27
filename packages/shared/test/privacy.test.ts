@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskName } from '../src/privacy.js';
+import { maskName } from '../src/privacy.ts';
 
 describe('maskName', () => {
   it.each([
