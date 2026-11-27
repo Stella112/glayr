@@ -346,6 +346,14 @@ export class GlayrRuntime {
 
   async kill(): Promise<string> {
     const r = await this.d.trade.kill();
+    // Only the paired owner can reach /kill (bot.ts checks), so the owner is the actor.
+    audit(
+      this.d.db,
+      `tg:${this.ownerTgId ?? 'unknown'}`,
+      'KILL',
+      { cancelled: r.cancelled, cancelFailed: r.cancelFailed },
+      this.d.now(),
+    );
     this.show(this.homeScreen('Remote kill'));
     return r.cancelFailed
       ? 'Kill sent. Cancel failed on the exchange; check open orders in the exchange app.'

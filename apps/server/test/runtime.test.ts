@@ -160,6 +160,14 @@ describe('demo step 2 — Trade', () => {
     await rt.presence(id, null, 'none');
     await rt.arm();
     expect(await rt.kill()).toMatch(/2 order\(s\) cancelled/);
+    const row = db
+      .prepare("SELECT actor, details_json d FROM audit WHERE action = 'KILL'")
+      .get() as {
+      actor: string;
+      d: string;
+    };
+    expect(row.actor).toBe(`tg:${OWNER}`);
+    expect(JSON.parse(row.d)).toEqual({ cancelled: 2, cancelFailed: false });
   });
 });
 
