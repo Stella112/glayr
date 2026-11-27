@@ -2,7 +2,9 @@
  * Glayr server entry point. Run: pnpm --filter @glayr/server dev  (loads ../../.env).
  * The safety guard runs before anything else and the process refuses to start on any unsafe config.
  */
-import { assertSafeBoot } from '@glayr/shared';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { assertSafeBoot, parseDotEnv } from '@glayr/shared';
 import { OkxDemoAdapter } from '@glayr/adapters';
 import type { WebSocket } from 'ws';
 import { buildApp, makeGlassesSender } from './app.ts';
@@ -12,7 +14,13 @@ import { TradeEngine } from './engines/trade.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
-const env = process.env;
+// Read .env with the shared parser (Node's --env-file truncates values containing '#').
+// Variables already set in the process environment win over the file.
+const envPath = resolve(import.meta.dirname, '../../../.env');
+const env: Record<string, string | undefined> = {
+  ...(existsSync(envPath) ? parseDotEnv(readFileSync(envPath, 'utf8')) : {}),
+  ...process.env,
+};
 assertSafeBoot(env);
 
 const need = (k: string): string => {

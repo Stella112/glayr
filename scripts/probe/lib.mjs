@@ -3,17 +3,13 @@ import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { assertAllowedUrl, assertSafeBoot } from '../../packages/shared/src/safety.ts';
+import { parseDotEnv } from '../../packages/shared/src/env.ts';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 
 /** Minimal .env parser (KEY=value, # comments). Does not touch process.env. */
 export function loadEnv() {
-  const env = {};
-  for (const line of readFileSync(resolve(ROOT, '.env'), 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (!m) continue;
-    env[m[1]] = m[2].replace(/\s+#.*$/, '').trim();
-  }
+  const env = parseDotEnv(readFileSync(resolve(ROOT, '.env'), 'utf8'));
   assertSafeBoot(env);
   return env;
 }

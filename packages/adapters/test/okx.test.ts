@@ -1,6 +1,7 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseDotEnv } from '@glayr/shared';
 import { OkxDemoAdapter, OkxError, okxSign } from '../src/okx.ts';
 
 const FIXTURE = JSON.parse(
@@ -166,13 +167,9 @@ describe('cancelAllNow and snapshot', () => {
 
 // Live demo test — skipped automatically without keys (CLAUDE.md §9).
 const envPath = resolve(import.meta.dirname, '../../../.env');
-const env: Record<string, string> = {};
-if (existsSync(envPath)) {
-  for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
-    const m = line.match(/^([A-Z0-9_]+)=(.*)$/);
-    if (m) env[m[1]!] = m[2]!.replace(/\s+#.*$/, '').trim();
-  }
-}
+const env: Record<string, string> = existsSync(envPath)
+  ? parseDotEnv(readFileSync(envPath, 'utf8'))
+  : {};
 const live = Boolean(
   env.OKX_DEMO_API_KEY &&
   env.OKX_DEMO_API_SECRET &&
