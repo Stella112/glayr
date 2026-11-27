@@ -116,7 +116,7 @@ export const copy = {
 
   releaseNoMoney: (): Lines => ["NO MONEY · don't release", 'No credit from the bank'],
 
-  releaseNameMismatch: (): Lines => ['PAID · WRONG NAME', 'Third-party payer', "Don't release"],
+  releaseNameMismatch: (): Lines => ['PAID · WRONG NAME', "Third-party · don't release"],
 
   releasePartial: (): Lines => ['AMOUNT WRONG', "Don't release"],
 
@@ -140,11 +140,16 @@ export const copy = {
 
   markedScam: (): Lines => ['MARKED AS SCAM', 'Block them in Telegram', 'Evidence saved'],
 
-  /** Release order card: order line first, then the payment state (≤ 3 lines). */
-  releaseCard: (amountMinor: number, secondsLeft: number, state: Lines): Lines => [
-    orderLine(amountMinor, secondsLeft),
-    ...state.slice(0, MAX_LINES - 1),
-  ],
+  /**
+   * Release order card: order line first, then the payment state. While orders come from the Bybit P2P
+   * mock (`mock`), the card always ends with the MOCK tag (CLAUDE.md §1.5).
+   */
+  releaseCard: (amountMinor: number, secondsLeft: number, state: Lines, mock = true): Lines => {
+    const body = state.filter((l) => l !== MOCK_TAG);
+    return mock
+      ? [orderLine(amountMinor, secondsLeft), ...body.slice(0, MAX_LINES - 2), MOCK_TAG]
+      : [orderLine(amountMinor, secondsLeft), ...body.slice(0, MAX_LINES - 1)];
+  },
 
   releaseWaiting: (): Lines => ['Waiting for payment', 'Tap: check · Hold: release'],
 

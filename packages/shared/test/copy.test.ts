@@ -120,3 +120,31 @@ describe('helpers', () => {
     expect(() => assertFits(['x'.repeat(33)])).toThrow(/too long/);
   });
 });
+
+describe('Release order card (Bybit P2P is MOCK)', () => {
+  const states = {
+    waiting: copy.releaseWaiting(),
+    noMoney: copy.releaseNoMoney(),
+    paidMock: copy.releasePaid(true),
+    paidReal: copy.releasePaid(false),
+    mismatch: copy.releaseNameMismatch(),
+    partial: copy.releasePartial(),
+    reused: copy.releaseReusedRef(),
+  };
+  it.each(Object.entries(states))('%s: order line, state, MOCK last, fits', (_n, state) => {
+    const card = copy.releaseCard(25_000_000, 252, state);
+    expect(card[0]).toBe('Order NGN 250,000 · 4:12 left');
+    expect(card[1]).toBe(state[0]);
+    expect(card.at(-1)).toBe(MOCK_TAG);
+    expect(card.filter((l) => l === MOCK_TAG)).toHaveLength(1);
+    expect(() => assertFits(card)).not.toThrow();
+  });
+  it('mismatch keeps the do-not-release instruction', () => {
+    expect(copy.releaseCard(25_000_000, 252, copy.releaseNameMismatch())).toEqual([
+      'Order NGN 250,000 · 4:12 left',
+      'PAID · WRONG NAME',
+      "Third-party · don't release",
+      'MOCK',
+    ]);
+  });
+});

@@ -248,6 +248,7 @@ describe('demo step 4 — Release', () => {
       'Order NGN 250,000 · 15:00 left',
       'Waiting for payment',
       'Tap: check · Hold: release',
+      'MOCK',
     ]);
 
     await rt.input(id, 'tap');
