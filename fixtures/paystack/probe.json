@@ -1,0 +1,46 @@
+{
+  "createCustomer": {
+    "status": 200,
+    "body": {
+      "status": true,
+      "message": "Customer created",
+      "data": {
+        "transactions": [],
+        "subscriptions": [],
+        "authorizations": [],
+        "email": "g****************************",
+        "first_name": "A**",
+        "last_name": "O*****",
+        "phone": "+*************",
+        "metadata": {
+          "purpose": "glayr phase 0 probe (synthetic)"
+        },
+        "integration": 2129578,
+        "domain": "test",
+        "customer_code": "CUS_wi7hwyjf5vmrjeb",
+        "risk_action": "default",
+        "id": 420660777,
+        "createdAt": "2026-11-27T15:59:38.539Z",
+        "updatedAt": "2026-11-27T15:59:38.539Z",
+        "identified": false,
+        "identifications": null
+      }
+    }
+  },
+  "createDedicatedAccount": {
+    "status": 403,
+    "body": {
+      "status": false,
+      "message": "Dedicated NUBAN is not available for your business",
+      "meta": {
+        "nextStep": "You can send us an email at support@paystack.com to make a request for the service"
+      },
+      "type": "api_error",
+      "code": "feature_unavailable"
+    }
+  },
+  "_meta": {
+    "probedAt": "2026-11-27T15:59:39.774Z",
+    "note": "synthetic customer"
+  }
+}

@@ -1,0 +1,144 @@
+{
+  "symbolInfo": {
+    "symbol": "BTCUSDT",
+    "status": "TRADING",
+    "filters": [
+      {
+        "filterType": "PRICE_FILTER",
+        "maxPrice": "809484",
+        "tickSize": "0.10",
+        "minPrice": "261.10"
+      },
+      {
+        "minQty": "0.0001",
+        "filterType": "LOT_SIZE",
+        "stepSize": "0.0001",
+        "maxQty": "1000"
+      },
+      {
+        "maxQty": "120",
+        "filterType": "MARKET_LOT_SIZE",
+        "stepSize": "0.0001",
+        "minQty": "0.0001"
+      },
+      {
+        "filterType": "MAX_NUM_ORDERS",
+        "limit": 10000
+      },
+      {
+        "filterType": "MIN_NOTIONAL",
+        "notional": "50"
+      },
+      {
+        "multiplierUp": "1.0500",
+        "multiplierDecimal": "4",
+        "filterType": "PERCENT_PRICE",
+        "multiplierDown": "0.9500"
+      },
+      {
+        "positionControlSide": "NONE",
+        "filterType": "POSITION_RISK_CONTROL"
+      }
+    ]
+  },
+  "tickerV2": {
+    "symbol": "BTCUSDT",
+    "price": "60068.00",
+    "time": 1795795124519
+  },
+  "newOrder1": {
+    "code": -2019,
+    "msg": "Margin is insufficient."
+  },
+  "newOrder2": {
+    "code": -2019,
+    "msg": "Margin is insufficient."
+  },
+  "stopViaOrderEndpoint": {
+    "code": -4120,
+    "msg": "Order type not supported for this endpoint. Please use the Algo Order API endpoints instead."
+  },
+  "newAlgoOrder": {
+    "algoId": 1000000305292235,
+    "clientAlgoId": "pn3LkLl5CRUiPsaw91KqlZ",
+    "algoType": "CONDITIONAL",
+    "orderType": "STOP_MARKET",
+    "symbol": "BTCUSDT",
+    "side": "BUY",
+    "positionSide": "BOTH",
+    "timeInForce": "GTC",
+    "quantity": "0.0013",
+    "algoStatus": "NEW",
+    "triggerPrice": "72081.60",
+    "price": "0.00",
+    "icebergQuantity": null,
+    "selfTradePreventionMode": "EXPIRE_MAKER",
+    "workingType": "CONTRACT_PRICE",
+    "priceMatch": "NONE",
+    "closePosition": false,
+    "priceProtect": false,
+    "reduceOnly": false,
+    "createTime": 1795795127038,
+    "updateTime": 1795795127042,
+    "triggerTime": 0,
+    "goodTillDate": 0
+  },
+  "openOrdersBefore": [],
+  "countdown": {
+    "ms_1000": {
+      "symbol": "BTCUSDT",
+      "countdownTime": "1000"
+    },
+    "ms_5000": {
+      "symbol": "BTCUSDT",
+      "countdownTime": "5000"
+    },
+    "ms_10000": {
+      "symbol": "BTCUSDT",
+      "countdownTime": "10000"
+    },
+    "ms_0": {
+      "symbol": "BTCUSDT",
+      "countdownTime": "0"
+    }
+  },
+  "armed": {
+    "symbol": "BTCUSDT",
+    "countdownTime": "10000"
+  },
+  "deadMansSwitchTimeline": [
+    {
+      "secondsAfterArm": 7,
+      "limitsOpen": 0,
+      "algoStatus": "NEW"
+    },
+    {
+      "secondsAfterArm": 14,
+      "limitsOpen": 0,
+      "algoStatus": "CANCELED"
+    },
+    {
+      "secondsAfterArm": 21,
+      "limitsOpen": 0,
+      "algoStatus": "CANCELED"
+    },
+    {
+      "secondsAfterArm": 28,
+      "limitsOpen": 0,
+      "algoStatus": "CANCELED"
+    }
+  ],
+  "cleanupAll": {
+    "code": 200,
+    "msg": "The operation of cancel all open order is done."
+  },
+  "cleanupAlgo": {
+    "code": 200,
+    "msg": "The operation of cancel all open order is done."
+  },
+  "_meta": {
+    "host": "https://demo-fapi.binance.com",
+    "symbol": "BTCUSDT",
+    "probedAt": "2026-11-27T15:59:22.074Z"
+  }
+}
