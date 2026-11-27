@@ -127,3 +127,40 @@ to bring it back.
 **P0-2 Guard — "glasses alert within 5 s of the forward" met (2026-11-27):** `21:38:32.932 guard ALERT_SHOWN
 {sinceForwardMs: 2932}`, measured from Telegram's `Message.date` (whole seconds, so the true time is 1.9–2.9 s); about
 1.6 s of it is Truth's live OKX check.
+
+## Phase 2 — P1 features (started 2026-11-27, after Gate 1 confirmed by Maris)
+
+Verified before planning (official pages, 2026-11-27):
+
+- **Mini App initData** (core.telegram.org/bots/webapps): data-check-string = all received fields sorted, `key=value`
+  joined by `\n`; `secret_key = HMAC_SHA256(<bot_token>, "WebAppData")`; valid if
+  `hex(HMAC_SHA256(data_check_string, secret_key)) == hash`; check `auth_date` freshness. The page does not say
+  whether `signature` is in the HMAC string → implemented as "all fields except `hash`" and proven against a **real**
+  initData captured from Maris's Mini App before it counts as verified. Script:
+  `https://telegram.org/js/telegram-web-app.js?65`.
+- **Bot API 10.5**: `chat_member` updates need the bot to be an admin **and** `"chat_member"` in `allowed_updates`;
+  `getChatAdministrators` → `ChatMember[]` (`status` creator/administrator/…, `user`); `banChatMember(chat_id,
+user_id, until_date?, revoke_messages?)`; `callback_data` 1–64 bytes; `sendMessage.protect_content` "Protects the
+  contents of the sent message from forwarding and saving".
+- **Blocklists** (HTTP 200): ScamSniffer
+  `raw.githubusercontent.com/scamsniffer/scam-database/main/blacklist/domains.json` (JSON string array, ~358k, daily,
+  public copy 7 days delayed, GPL-3.0); MetaMask
+  `raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json` (`version`, `tolerance`, `fuzzylist`,
+  `whitelist`, `blacklist`; DBAD licence). Glayr reads both at runtime and does not redistribute them.
+- **BSC testnet** (docs.bnbchain.org): RPC `https://bsc-testnet-dataseed.bnbchain.org` (`eth_chainId` → `0x61`
+  checked); 10K requests / 5 min; fast finality ≈ block n+2. **`eth_getLogs` returns `-32005 limit exceeded` even
+  for a 1-block range (tested)** → Meet scans each new block (`eth_getBlockByNumber` with txs) and reads
+  `eth_getTransactionReceipt` for txs to the tUSDT contract, decoding `Transfer` from the receipt logs.
+
+Order (CLAUDE.md §4 order; cut from the bottom if time runs short: Meet → Shield → Watch):
+
+| #   | Step                                                                                                                                                                                                                          | Files                                                                        | Tests                                                                | Needs from Maris                                                                                     |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| 1   | Secrets check at boot: `MASTER_KEY` / `RECEIPT_HMAC_KEY` must be 32-byte hex                                                                                                                                                  | `packages/shared/src/safety.ts`                                              | boot refuses empty/short keys                                        | generate both keys into `.env` (command given in chat)                                               |
+| 2   | **P1-4 receipts**: HMAC-SHA256 signed receipts for away reports, verdicts, releases, SOS; `GET /verify/:id`; `protect_content` on receipt messages                                                                            | `apps/server/src/receipts.ts`                                                | sign/verify, tamper fails                                            | —                                                                                                    |
+| 3   | **P1-1 Mini App**: Vite + React; pair code, exchange keys (OKX demo: server checks `perm` has no `withdraw`; AES-256-GCM at rest), trusted contact, code word (hash), Guard filters; "Glayr cannot move your Stars or gifts." | `apps/miniapp/`, `apps/server/src/miniappApi.ts`, `initData.ts`, `crypto.ts` | initData valid/invalid/stale, encrypt/decrypt, withdraw-perm refused | HTTPS tunnel choice (Mini Apps need a public HTTPS URL; `/dev` and dev endpoints stay loopback-only) |
+| 4   | **P1-2 Watch**: daily ingest of both lists into SQLite; Guard link check uses them; channel post + glasses line on a new pattern                                                                                              | `packages/adapters/src/feeds.ts`, `apps/server/src/engines/watch.ts`         | parser tests on trimmed real fixtures                                | create a channel, add the bot as admin, put its id in `.env`                                         |
+| 5   | **P1-3 Shield**: on `chat_member` join, compare name/username with `getChatAdministrators` (confusables + Levenshtein ≤ 2) → admin notice with one-tap ban                                                                    | `apps/server/src/engines/shield.ts`                                          | lookalike cases                                                      | a test group with the bot as admin; second account renamed as a lookalike                            |
+| 6   | **P1-5 Meet**: Foundry tUSDT (6 decimals) on chainId 97; block-scan watcher; confirmations; sender check; `MEET` screen                                                                                                       | `contracts/`, `packages/adapters/src/bsc.ts`, `engines/meet.ts`              | decoder + state tests                                                | fresh testnet-only deployer key in `.env`; faucet tBNB                                               |
+
+Gate 2: the full demo script (CLAUDE.md §10) runs end to end; `pnpm test` green.
