@@ -1,0 +1,118 @@
+/**
+ * Every string Glayr shows on the G2 glasses (CLAUDE.md §4): ≤ 4 lines, ≤ 32 characters per line, for a
+ * 2-second glance on the 576×288 display. Each function returns the lines of one screen.
+ * Mocked data paths append the MOCK tag (CLAUDE.md §1.5).
+ */
+
+export const MAX_LINES = 4;
+export const MAX_CHARS = 32;
+export const MOCK_TAG = 'MOCK';
+
+export type Lines = readonly string[];
+
+/** Character count as the glasses see it (code points, not UTF-16 units). */
+export const lineLength = (s: string): number => Array.from(s).length;
+
+/** Throws if a screen breaks the display limits. Used by tests and at render time in dev. */
+export function assertFits(lines: Lines): Lines {
+  if (lines.length > MAX_LINES)
+    throw new Error(`copy has ${lines.length} lines (max ${MAX_LINES})`);
+  for (const l of lines) {
+    if (lineLength(l) > MAX_CHARS) throw new Error(`copy line too long (${lineLength(l)}): ${l}`);
+  }
+  return lines;
+}
+
+/** Truncate a dynamic value so a line can never overflow. */
+export function clip(s: string, max: number): string {
+  const chars = Array.from(s);
+  return chars.length <= max ? s : chars.slice(0, max - 1).join('') + '…';
+}
+
+const withMock = (lines: string[], mock: boolean): string[] =>
+  mock ? [...lines.slice(0, MAX_LINES - 1), MOCK_TAG] : lines;
+
+const signedPct = (pct: number): string => `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** ₦ with thousands separators from kobo. */
+export function formatNaira(amountMinor: number): string {
+  const naira = Math.floor(amountMinor / 100);
+  return `₦${naira.toLocaleString('en-US')}`;
+}
+
+/** m:ss countdown. */
+export function formatCountdown(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+export const copy = {
+  pair: (code: string): Lines => [
+    'GLAYR · Pair glasses',
+    `Code: ${code.slice(0, 3)} ${code.slice(3)}`,
+    'Enter it in the Glayr bot',
+  ],
+
+  home: (armed: boolean, exchange: string, lastEvent?: string): Lines => [
+    armed ? `ARMED · ${clip(exchange, 22)}` : 'DISARMED',
+    ...(lastEvent ? [clip(lastEvent, MAX_CHARS)] : []),
+  ],
+
+  tradeArmed: (exchange: string): Lines => [
+    `ARMED · ${clip(exchange, 22)}`,
+    'Orders live while worn',
+  ],
+
+  tradeBlocked: (reason: string): Lines => ['BLOCKED · not armed', clip(reason, MAX_CHARS)],
+
+  tradeAway: (cancelled: number): Lines => [`AWAY · ${plural(cancelled, 'order')} cancelled`],
+
+  awayReport: (r: {
+    asset: string;
+    pricePct?: number;
+    cancelled: number;
+    positionsOpen: number;
+  }): Lines => [
+    r.pricePct === undefined
+      ? `Back · ${clip(r.asset, 10)}`
+      : `Back · ${clip(r.asset, 10)} ${signedPct(r.pricePct)}`,
+    `${plural(r.cancelled, 'order')} cancelled`,
+    r.positionsOpen === 0
+      ? 'No open positions · safe'
+      : `${plural(r.positionsOpen, 'position')} open`,
+  ],
+
+  guardAlert: (brand: string | undefined, headline: string): Lines => [
+    `⚠ Fake ${clip(brand ?? 'support', 14)} support`,
+    clip(headline, MAX_CHARS),
+    'Tap: block · Hold: SOS',
+  ],
+
+  truthNoWithdrawal: (walletHistoryMock: boolean): Lines =>
+    withMock(['Glayr found no', 'pending withdrawal'], walletHistoryMock),
+
+  truthAccountFine: (): Lines => ['Glayr found nothing wrong', 'Your account is fine'],
+
+  truthClaimFalse: (mock: boolean): Lines =>
+    withMock(['Claim false · Scam', 'Glayr checked your exchange'], mock),
+
+  releaseOrder: (amountMinor: number, secondsLeft: number): Lines => [
+    `Order ${formatNaira(amountMinor)} · ${formatCountdown(secondsLeft)} left`,
+  ],
+
+  releasePaid: (nameIsMock: boolean): Lines =>
+    withMock(['PAID · name matches', 'Hold to release'], nameIsMock),
+
+  releaseNoMoney: (): Lines => ["NO MONEY · don't release", 'No credit from the bank'],
+
+  releaseNameMismatch: (): Lines => ['PAID · WRONG NAME', 'Third-party payer', "Don't release"],
+
+  releasePartial: (): Lines => ['AMOUNT WRONG', "Don't release"],
+
+  releaseReusedRef: (): Lines => ['REUSED REFERENCE', "Old payment · don't release"],
+
+  releaseDone: (mock: boolean): Lines => withMock(['RELEASED', 'Receipt sent to Telegram'], mock),
+
+  sosSent: (): Lines => ['SOS SENT', 'Trusted contact alerted'],
+} as const;
