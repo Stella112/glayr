@@ -49,6 +49,8 @@ const screens: Record<string, readonly string[]> = {
   releaseCardPaidMock: copy.releaseCard(25_000_000, 252, copy.releasePaid(true)),
   releaseCardWaiting: copy.releaseCard(25_000_000, 900, copy.releaseWaiting()),
   releaseRefused: copy.releaseRefused('PAID_NAME_MISMATCH and some extra words'),
+  offline: copy.offline(),
+  connecting: copy.connecting(),
 };
 
 describe('glasses copy fits the G2 display', () => {

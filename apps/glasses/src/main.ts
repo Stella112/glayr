@@ -1,85 +1,195 @@
+/**
+ * Glayr glasses app — a thin client (CLAUDE.md §5): render the screen the server sends, forward input and
+ * presence. No exchange key or token ever reaches this code.
+ *
+ * VERIFIED: node_modules/@evenrealities/even_hub_sdk/dist/index.d.ts (0.0.16): waitForEvenAppBridge,
+ *   createStartUpPageContainer, TextContainerProperty, textContainerUpgrade, onEvenHubEvent, onDeviceStatusChanged
+ *   (DeviceStatus.isWearing?), OsEventTypeList (CLICK 0, SCROLL_TOP 1, SCROLL_BOTTOM 2, DOUBLE_CLICK 3,
+ *   LONG_PRESS 9, LONG_PRESS_RELEASE 10), EventSourceType (1 glasses R, 2 ring, 3 glasses L),
+ *   setLocalStorage/getLocalStorage, shutDownPageContainer(exitMode).
+ * VERIFIED: fixtures/simulator/ — a tap arrives with no eventType (CLICK = 0 omitted on the wire); swipes arrive on
+ *   textEvent; long press arrives with no eventSource in the simulator.
+ */
 import {
   waitForEvenAppBridge,
   TextContainerProperty,
   CreateStartUpPageContainer,
   TextContainerUpgrade,
   OsEventTypeList,
+  EventSourceType,
 } from '@evenrealities/even_hub_sdk';
+import {
+  copy,
+  PRESENCE_INTERVAL_MS,
+  type GlassesToServer,
+  type InputAction,
+  type InputSource,
+  type Lines,
+  type ServerToGlasses,
+} from '@glayr/shared';
+
+const SERVER_WS: string = import.meta.env.VITE_GLAYR_WS ?? 'ws://127.0.0.1:8787/ws';
+const SESSION_KEY = 'glayr.sessionId';
+const CONTAINER = { id: 1, name: 'glayr' } as const;
+
+const status = document.getElementById('app');
+const setStatus = (s: string) => {
+  if (status) status.textContent = s;
+};
 
 const bridge = await waitForEvenAppBridge();
 
-const mainText = new TextContainerProperty({
-  xPosition: 0,
-  yPosition: 0,
-  width: 576,
-  height: 288,
-  borderWidth: 0,
-  borderColor: 5,
-  paddingLength: 4,
-  containerID: 1,
-  containerName: 'main',
-  content: 'Hello from G2!\nTap to count · double-tap to exit.',
-  isEventCapture: 1,
-});
-
-const result = await bridge.createStartUpPageContainer(
+await bridge.createStartUpPageContainer(
   new CreateStartUpPageContainer({
     containerTotalNum: 1,
-    textObject: [mainText],
+    textObject: [
+      new TextContainerProperty({
+        xPosition: 0,
+        yPosition: 0,
+        width: 576,
+        height: 288,
+        borderWidth: 0,
+        borderColor: 5,
+        paddingLength: 8,
+        containerID: CONTAINER.id,
+        containerName: CONTAINER.name,
+        content: copy.connecting().join('\n'),
+        isEventCapture: 1,
+      }),
+    ],
   }),
 );
 
-console.log('Page created:', result === 0 ? 'success' : `failed (${result})`);
+let shown = '';
+let currentScreen = 'PAIR';
+function render(lines: Lines): void {
+  const content = lines.join('\n');
+  if (content === shown) return;
+  shown = content;
+  void bridge.textContainerUpgrade(
+    new TextContainerUpgrade({ containerID: CONTAINER.id, containerName: CONTAINER.name, content }),
+  );
+  setStatus(`Glayr · ${currentScreen}\n${content}`);
+}
 
-// Reads the event type out of one envelope.
-//
-// CLICK_EVENT is 0, and protobuf omits zero-value fields on the wire, so a
-// single tap arrives as an envelope whose `eventType` is `undefined`. The
-// default has to be resolved INSIDE the envelope check. Writing
-// `event.sysEvent?.eventType ?? OsEventTypeList.CLICK_EVENT` instead would
-// read CLICK on events that carry no `sysEvent` at all, so every scroll,
-// exit and audio frame would fire the tap handler.
+// ── presence ───────────────────────────────────────────────────────────────────────────────────────────
+// The simulator never emits device status (Phase 0), so isWearing stays null and the server falls back to the
+// SIMULATED SIGNAL from the dev panel. On real glasses onDeviceStatusChanged supplies it.
+let deviceWearing: boolean | null = null;
+bridge.onDeviceStatusChanged((s) => {
+  if (typeof s.isWearing === 'boolean') {
+    const changed = s.isWearing !== deviceWearing;
+    deviceWearing = s.isWearing;
+    if (changed) sendPresence();
+  }
+});
+
+// ── server link ────────────────────────────────────────────────────────────────────────────────────────
+let ws: WebSocket | undefined;
+let retryMs = 1000;
+
+function send(msg: GlassesToServer): void {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+}
+
+function sendPresence(): void {
+  send({
+    type: 'presence',
+    isWearing: deviceWearing,
+    source: deviceWearing === null ? 'none' : 'device',
+    ts: Date.now(),
+  });
+}
+
+async function connect(): Promise<void> {
+  const saved = (await bridge.getLocalStorage(SESSION_KEY).catch(() => '')) || undefined;
+  ws = new WebSocket(SERVER_WS);
+  ws.onopen = () => {
+    retryMs = 1000;
+    send(saved ? { type: 'hello', sessionId: saved } : { type: 'hello' });
+    sendPresence();
+  };
+  ws.onmessage = (ev) => {
+    let msg: ServerToGlasses;
+    try {
+      msg = JSON.parse(String(ev.data)) as ServerToGlasses;
+    } catch {
+      return;
+    }
+    if (msg.type === 'session') {
+      void bridge.setLocalStorage(SESSION_KEY, msg.sessionId);
+    } else if (msg.type === 'screen') {
+      currentScreen = msg.screen;
+      render(msg.lines);
+    }
+  };
+  ws.onclose = () => {
+    render(copy.offline());
+    setTimeout(() => void connect(), retryMs);
+    retryMs = Math.min(retryMs * 2, 15_000);
+  };
+}
+void connect();
+setInterval(sendPresence, PRESENCE_INTERVAL_MS);
+
+// ── input ──────────────────────────────────────────────────────────────────────────────────────────────
+// CLICK_EVENT is 0 and omitted on the wire, so the default is resolved inside the envelope check
+// (pattern from the official template).
 function eventTypeOf(envelope?: { eventType?: OsEventTypeList }): OsEventTypeList | null {
   if (!envelope) return null;
   return envelope.eventType ?? OsEventTypeList.CLICK_EVENT;
 }
 
-// Event routing, critical details:
-//   • Taps/double-taps/lifecycle come through `event.sysEvent`.
-//     Scroll gestures come through `event.textEvent`. Never mix them.
-//   • Double-tap → `shutDownPageContainer(1)` is a root-level check: it
-//     must fire no matter which envelope the event arrives in, so users
-//     can always exit the app.
-//   • Check DOUBLE_CLICK_EVENT before CLICK_EVENT.
-let taps = 0;
-const unsubscribe = bridge.onEvenHubEvent((event) => {
+function sourceOf(src: EventSourceType | undefined): InputSource {
+  if (src === EventSourceType.TOUCH_EVENT_FROM_RING) return 'ring';
+  if (
+    src === EventSourceType.TOUCH_EVENT_FROM_GLASSES_R ||
+    src === EventSourceType.TOUCH_EVENT_FROM_GLASSES_L
+  ) {
+    return 'temple';
+  }
+  return 'unknown';
+}
+
+const ACTIONS: Partial<Record<OsEventTypeList, InputAction>> = {
+  [OsEventTypeList.CLICK_EVENT]: 'tap',
+  [OsEventTypeList.DOUBLE_CLICK_EVENT]: 'double_tap',
+  [OsEventTypeList.SCROLL_TOP_EVENT]: 'up',
+  [OsEventTypeList.SCROLL_BOTTOM_EVENT]: 'down',
+  [OsEventTypeList.LONG_PRESS_EVENT]: 'long_press',
+  [OsEventTypeList.LONG_PRESS_RELEASE_EVENT]: 'long_press_release',
+};
+
+bridge.onEvenHubEvent((event) => {
+  if (event.audioEvent) return; // no audio in P0
   const sysType = eventTypeOf(event.sysEvent);
   const textType = eventTypeOf(event.textEvent);
-
-  if (
-    sysType === OsEventTypeList.DOUBLE_CLICK_EVENT ||
-    textType === OsEventTypeList.DOUBLE_CLICK_EVENT
-  ) {
-    bridge.shutDownPageContainer(1);
-    return;
-  }
-
-  if (sysType === OsEventTypeList.CLICK_EVENT || textType === OsEventTypeList.CLICK_EVENT) {
-    taps += 1;
-    bridge.textContainerUpgrade(
-      new TextContainerUpgrade({
-        containerID: 1,
-        containerName: 'main',
-        content: `Taps: ${taps}\nTap to count · double-tap to exit.`,
-      }),
-    );
-    return;
-  }
 
   if (
     sysType === OsEventTypeList.SYSTEM_EXIT_EVENT ||
     sysType === OsEventTypeList.ABNORMAL_EXIT_EVENT
   ) {
-    unsubscribe();
+    ws?.close();
+    return;
   }
+  if (
+    sysType === OsEventTypeList.FOREGROUND_ENTER_EVENT ||
+    sysType === OsEventTypeList.FOREGROUND_EXIT_EVENT
+  ) {
+    return;
+  }
+
+  // Double tap on the root screens exits the app (template rule: users must always be able to leave).
+  const type = sysType ?? textType;
+  if (type === null) return;
+  if (
+    type === OsEventTypeList.DOUBLE_CLICK_EVENT &&
+    (currentScreen === 'HOME' || currentScreen === 'PAIR')
+  ) {
+    void bridge.shutDownPageContainer(1);
+    return;
+  }
+  const action = ACTIONS[type];
+  if (!action) return;
+  send({ type: 'input', action, source: sourceOf(event.sysEvent?.eventSource), ts: Date.now() });
 });

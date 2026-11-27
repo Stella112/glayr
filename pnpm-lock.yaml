@@ -38,6 +38,9 @@ importers:
       '@evenrealities/even_hub_sdk':
         specifier: ^0.0.16
         version: 0.0.16
+      '@glayr/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
     devDependencies:
       '@evenrealities/evenhub-cli':
         specifier: ^0.2.0

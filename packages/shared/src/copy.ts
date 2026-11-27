@@ -139,4 +139,8 @@ export const copy = {
   releaseWaiting: (): Lines => ['Waiting for payment', 'Tap: check · Hold: release'],
 
   releaseRefused: (verdict: string): Lines => ['NOT RELEASED', clip(verdict, MAX_CHARS)],
+
+  offline: (): Lines => ['GLAYR · offline', 'Reconnecting to server…'],
+
+  connecting: (): Lines => ['GLAYR', 'Connecting…'],
 } as const;
