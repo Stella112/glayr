@@ -18,8 +18,17 @@ export class SafetyError extends Error {
 
 /** Demo / testnet / sandbox hosts that Glayr may call. Nothing else. */
 export const ALLOWED_HOSTS = {
-  okx: ['www.okx.com', 'wspap.okx.com'],
-  binance: ['demo-fapi.binance.com', 'demo-fstream.binance.com'],
+  // OKX demo REST shares the production host and is made safe by the x-simulated-trading header
+  // (assertOkxDemoHeaders). openapi.okx.com is the documented REST domain since 2026-05-20;
+  // www.okx.com is the official python-okx SDK default. Demo WS is wspap.okx.com only.
+  okx: ['openapi.okx.com', 'www.okx.com', 'wspap.okx.com'],
+  // Binance docs list both testnet REST hosts (General Info vs Trade page header).
+  binance: [
+    'demo-fapi.binance.com',
+    'demo-fstream.binance.com',
+    'testnet.binancefuture.com',
+    'fstream.binancefuture.com',
+  ],
   bybit: ['api-testnet.bybit.com'],
   paystack: ['api.paystack.co'],
   bsc: ['data-seed-prebsc-1-s1.bnbchain.org'],
@@ -116,8 +125,9 @@ export function assertNoWithdrawPermission(perms: readonly string[]): void {
 
 /** Endpoints Glayr is wired to. Constants, not env, so they cannot be silently swapped. */
 export const DEFAULT_ENDPOINTS = {
-  okxRest: 'https://www.okx.com',
-  okxWs: 'wss://wspap.okx.com:8443',
+  // VERIFIED: https://www.okx.com/docs-v5/en/#overview-demo-trading-services
+  okxRest: 'https://openapi.okx.com',
+  okxWs: 'wss://wspap.okx.com',
   binanceRest: 'https://demo-fapi.binance.com',
   binanceWs: 'wss://demo-fstream.binance.com',
   bybitRest: 'https://api-testnet.bybit.com',

@@ -13,8 +13,10 @@ import {
 describe('assertAllowedUrl', () => {
   it.each([
     'https://www.okx.com/api/v5/trade/cancel-all-after',
-    'wss://wspap.okx.com:8443/ws/v5/private',
+    'https://openapi.okx.com/api/v5/trade/cancel-all-after',
+    'wss://wspap.okx.com/ws/v5/private',
     'https://demo-fapi.binance.com/fapi/v1/countdownCancelAll',
+    'https://testnet.binancefuture.com/fapi/v1/time',
     'wss://demo-fstream.binance.com/ws',
     'https://api-testnet.bybit.com/v5/market/time',
     'https://api.paystack.co/transaction',
@@ -28,6 +30,8 @@ describe('assertAllowedUrl', () => {
   it.each([
     ['https://fapi.binance.com/fapi/v1/order', /denied/],
     ['https://api.binance.com/api/v3/order', /denied/],
+    ['wss://ws.okx.com/ws/v5/private', /denied/],
+    ['https://us.okx.com/api/v5/trade/order', /allowlist/],
     ['https://api.bybit.com/v5/order/create', /denied/],
     ['https://bsc-dataseed.bnbchain.org', /denied/],
     ['https://api.hyperliquid.xyz/exchange', /allowlist/],
