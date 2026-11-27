@@ -186,6 +186,15 @@ What: the Glayr bot is connected to the user's personal Telegram as a business b
 messages from new chats / non-contacts. Updates: `business_connection`, `business_message`,
 `edited_business_message`, `deleted_business_messages` (verify names in the Bot API docs / grammY types).
 
+> **Decision 2026-11-27 (Maris): forward-to-bot input path.** Business bots need Telegram Premium
+> (telegram.org/blog/telegram-business) and Maris has none (Phase 0: `getMe.can_connect_to_business = false`).
+> Guard is fed by the user **forwarding** a suspicious message to the Glayr bot's private chat. The bot reads the
+> `message` update, its text and `forward_origin` (`MessageOriginUser.sender_user` or
+> `MessageOriginHiddenUser.sender_user_name`; Bot API 10.5). The detector, evidence store, Truth hand-off and
+> glasses alert are unchanged. First-contact rule in this mode: a forwarded private DM that claims staff = HIGH.
+> Evidence is stored at forward time, so it survives the sender deleting the original. The business-bot path is
+> not built now; it may be added later behind the same detector if Premium becomes available (IDEAS_LATER).
+
 Detection (deterministic first; LLM optional, never the only signal):
 
 - Claims to be staff/support/admin of Binance, OKX, Bybit, Coinbase, Telegram Wallet (regex list).
@@ -208,8 +217,9 @@ cannot move your Stars or gifts."
 Glasses: `⚠ Fake Bybit support` / `Staff never DM first` / `Tap: block · Hold: SOS`.
 Inputs: tap = mark scam (and suggest block); hold = SOS (P1-4); double tap = dismiss.
 
-DoD: a second Telegram account DMs Maris's account with a fake-support script → glasses alert within 5 s,
-Telegram alert to Maris with reasons, evidence stored, deletion by sender still leaves evidence.
+DoD (revised 2026-11-27): a second Telegram account DMs Maris's account with a fake-support script → Maris
+forwards it to the Glayr bot → glasses alert within 5 s of the forward, Telegram reply to Maris with reasons,
+evidence stored; deletion of the original by the sender still leaves evidence.
 
 ### P0-3 · Glayr Truth (account truth) — Track 03
 
@@ -238,6 +248,17 @@ payer whose name matches the buyer's verified name.
   `charge.success`; verify `x-paystack-signature` = HMAC-SHA512(raw body, secret key) before trusting it. Fields
   to use (verify): amount (kobo), reference, `authorization.sender_name`, `sender_bank`, `narration`.
 
+> **Decision 2026-11-27 (Maris): Paystack test-card payments as the credit source.** Phase 0:
+> `POST /dedicated_account` → 403 "Dedicated NUBAN is not available for your business" (DVAs need a registered
+> NG/GH business that has gone live). Credits now come from a **Paystack test-mode payment** for the exact order
+> amount, paid with a Paystack test card. The real `charge.success` webhook is used: signature verified (legacy
+> `x-paystack-signature` HMAC-SHA512 of the raw body with the secret key, and the newer `Paystack-Signature`
+> `t=…,v1=whk_…:hex` HMAC-SHA512 of `t.rawbody` with the `whsec_` secret when present), amount, currency,
+> reference and paid time are real. **The payer name is `MOCK`**: it comes from the Paystack customer record, as a
+> stand-in for the bank's `authorization.sender_name`, which only DVA transfers carry. The adapter keeps the
+> `sender_name` mapping so a DVA-enabled account can switch over. The test-card flow and transaction endpoints must
+> be verified in Phase 1 before use.
+
 Matching engine (`engines/release.ts`, unit-tested):
 
 - amount exact (kobo) and currency match; credit time after order creation;
@@ -254,8 +275,9 @@ pack (JSON + Telegram message) for any non-match.
 
 Glasses: `Order ₦250,000 · 4:12 left` / `PAID · name matches` / `Hold to release` or `NO MONEY · don't release`.
 
-DoD: fake screenshot scenario → `NO_CREDIT`; real Paystack test transfer with matching name → `PAID_MATCH` →
-hold → mock finish; same reference reused → `REUSED_REF`. ≥ 15 matcher tests.
+DoD (revised 2026-11-27): fake screenshot scenario → `NO_CREDIT`; real Paystack test-mode payment for the exact
+amount whose customer name matches the buyer → `PAID_MATCH` (name labelled `MOCK`) → hold → mock finish; same
+reference reused → `REUSED_REF`; customer name not matching the buyer → `PAID_NAME_MISMATCH`. ≥ 15 matcher tests.
 
 ### P0-5 · Glasses app shell + pairing — G2
 
@@ -370,17 +392,17 @@ on the server and logged to the audit table.
 
 Only these hosts may be called (enforced by the safety guard):
 
-| Service                        | Host(s)                                                                                                                        | Auth / notes                                                            |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| OKX demo trading               | `https://www.okx.com` (REST) with header `x-simulated-trading: 1`; WS `wss://wspap.okx.com:8443/ws/v5/...` (verify exact path) | Demo API key + secret + passphrase; HMAC-SHA256 signing per OKX v5 docs |
-| Binance demo futures           | `https://demo-fapi.binance.com`, WS `wss://demo-fstream.binance.com`                                                           | Demo key from demo.binance.com; HMAC-SHA256 query signing               |
-| Bybit testnet (optional reads) | `https://api-testnet.bybit.com`                                                                                                | Testnet key                                                             |
-| Bybit P2P                      | local mock only                                                                                                                | —                                                                       |
-| Paystack                       | `https://api.paystack.co` with test secret key (`sk_test_...`)                                                                 | Refuse `sk_live_` keys at boot                                          |
-| BSC testnet                    | public RPC (e.g. `https://data-seed-prebsc-1-s1.bnbchain.org:8545` — verify)                                                   | Faucet tBNB for gas                                                     |
-| Telegram Bot API               | `https://api.telegram.org`                                                                                                     | Bot token from @BotFather                                               |
-| Deepgram                       | `wss://api.deepgram.com/v1/listen`                                                                                             | API key                                                                 |
-| Feeds                          | `raw.githubusercontent.com` (ScamSniffer, MetaMask lists)                                                                      | none                                                                    |
+| Service                        | Host(s)                                                                                                                                                                       | Auth / notes                                                            |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| OKX demo trading               | `https://openapi.okx.com` (REST, verified Phase 0; `www.okx.com` also allowed) with header `x-simulated-trading: 1`; WS `wss://wspap.okx.com/ws/v5/{public,private,business}` | Demo API key + secret + passphrase; HMAC-SHA256 signing per OKX v5 docs |
+| Binance demo futures           | `https://demo-fapi.binance.com`, WS `wss://demo-fstream.binance.com`                                                                                                          | Demo key from demo.binance.com; HMAC-SHA256 query signing               |
+| Bybit testnet (optional reads) | `https://api-testnet.bybit.com`                                                                                                                                               | Testnet key                                                             |
+| Bybit P2P                      | local mock only                                                                                                                                                               | —                                                                       |
+| Paystack                       | `https://api.paystack.co` with test secret key (`sk_test_...`)                                                                                                                | Refuse `sk_live_` keys at boot                                          |
+| BSC testnet                    | public RPC (e.g. `https://data-seed-prebsc-1-s1.bnbchain.org:8545` — verify)                                                                                                  | Faucet tBNB for gas                                                     |
+| Telegram Bot API               | `https://api.telegram.org`                                                                                                                                                    | Bot token from @BotFather                                               |
+| Deepgram                       | `wss://api.deepgram.com/v1/listen`                                                                                                                                            | API key                                                                 |
+| Feeds                          | `raw.githubusercontent.com` (ScamSniffer, MetaMask lists)                                                                                                                     | none                                                                    |
 
 The safety guard must also refuse: Binance `fapi.binance.com`, OKX requests without the demo header, `sk_live_`
 Paystack keys, any mainnet RPC (chainId ≠ 97).
@@ -434,10 +456,10 @@ Paystack keys, any mainnet RPC (chainId ≠ 97).
 - 0:00–0:20 Hook: "Crypto users lost $11.4B last year because their phone lied to them."
 - 0:20–0:50 Trade: glasses on → `ARMED`, 2 orders on OKX demo → toggle off → orders cancelled by OKX → on →
   away report.
-- 0:50–1:30 Guard + Truth: second account DMs as "Bybit Support" claiming a pending withdrawal → glasses: fake
-  support + `No withdrawal pending` → tap block, hold SOS → contact receives SOS.
-- 1:30–2:10 Release: fake screenshot → `NO MONEY`; Paystack test transfer with matching name → `PAID · name
-matches` → hold → released (mock); reused reference → `REUSED_REF`.
+- 0:50–1:30 Guard + Truth: second account DMs as "Bybit Support" claiming a pending withdrawal → Maris forwards it
+  to the Glayr bot → glasses: fake support + `No withdrawal pending` → tap block, hold SOS → contact receives SOS.
+- 1:30–2:10 Release: fake screenshot → `NO MONEY`; Paystack test-mode payment with matching customer name →
+  `PAID · name matches` (name `MOCK`) → hold → released (mock); reused reference → `REUSED_REF`.
 - 2:10–2:35 Watch + Shield: Watch alert; lookalike admin flagged in a group.
 - 2:35–3:00 Close: signed receipts trail; tagline.
 

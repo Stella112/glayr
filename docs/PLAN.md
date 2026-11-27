@@ -37,3 +37,17 @@ Probes 5 and 6 need no credentials and run first.
 | 4   | **Partly.** Bot works (getMe, no webhook, polling OK). `can_connect_to_business: false`. Business bots need Telegram Premium (telegram.org/blog/telegram-business); Maris has no Premium.                                                                                                                                                                                                          | Guard Inbox input path needs a decision (forward-to-bot vs Premium). Forward test still to run.                                                                                                                                    |
 
 Gate 0: results table (works / doesn't / changed plan) → wait for Maris to confirm.
+
+### Decisions (Maris, 2026-11-27)
+
+- **Guard Inbox:** forward-to-bot input path (no Premium). Recorded in CLAUDE.md P0-2.
+- **Release:** Paystack test-mode card payments as the credit source; payer name labelled `MOCK`. Recorded in
+  CLAUDE.md P0-4.
+
+### Still open before Phase 1
+
+- [ ] OKX demo key with Read + Trade in `.env` → re-run `node scripts/probe/okx.mjs` (cancel-all-after range and
+      the dead-man's-switch test).
+- [ ] Optional: fund the Binance demo futures wallet → re-run `node scripts/probe/binance.mjs` (limit-order half).
+- [ ] Forward test: Maris forwards one message to the bot → re-run `node scripts/probe/telegram.mjs` to capture
+      a real `forward_origin`.
