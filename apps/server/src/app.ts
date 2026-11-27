@@ -113,6 +113,9 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       }
       return { sim: o.runtime.sim };
     });
+    // Same actions as /arm and /disarm in Telegram, for scripted demo runs.
+    app.post('/dev/trade/arm', async () => ({ result: await o.runtime.arm() }));
+    app.post('/dev/trade/disarm', async () => ({ result: await o.runtime.disarm() }));
     app.post('/dev/okx/demo-orders', async () => ({
       result: (await o.devActions?.placeDemoOrders?.()) ?? 'not available',
     }));
