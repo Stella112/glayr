@@ -124,11 +124,21 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
         amount?: number;
         buyer?: string;
       };
-      const ord = o.runtime.openP2POrder(
+      const r = await o.runtime.openP2POrderWithPayment(
         Number(b.amount) || 250_000,
         String(b.buyer || 'Ada Okafor'),
       );
-      return { order: ord.externalId, mock: true };
+      return {
+        order: r.order.externalId,
+        mock: true,
+        checkoutUrl: r.checkoutUrl ?? null,
+        error: r.error ?? null,
+      };
+    });
+    app.post('/dev/paystack/replay', async (req) => {
+      const b = JSON.parse((req.body as Buffer).toString('utf8') || '{}') as { reference?: string };
+      const r = await o.runtime.replayPayment(String(b.reference ?? ''));
+      return { verdict: r?.verdict ?? null, reasons: r?.reasons ?? [] };
     });
   }
 

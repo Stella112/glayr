@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { assertSafeBoot, parseDotEnv } from '@glayr/shared';
-import { OkxDemoAdapter } from '@glayr/adapters';
+import { OkxDemoAdapter, PaystackTestAdapter } from '@glayr/adapters';
 import type { WebSocket } from 'ws';
 import { buildApp, makeGlassesSender } from './app.ts';
 import { createBot } from './bot.ts';
@@ -60,6 +60,10 @@ const runtime = new GlayrRuntime({
   trade,
   truthSource: okx,
   wallet: new MockWalletHistoryAdapter(),
+  ...(env.PAYSTACK_TEST_SECRET_KEY
+    ? { payments: new PaystackTestAdapter(env.PAYSTACK_TEST_SECRET_KEY) }
+    : {}),
+  ...(env.GLAYR_DEMO_PAYER_EMAIL ? { demoPayerEmail: env.GLAYR_DEMO_PAYER_EMAIL } : {}),
   // Watch feeds (P1-2) fill the blocklist later; the official allowlist starts empty (CLAUDE.md §1.1).
   guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
 });

@@ -300,3 +300,68 @@ describe('maskEvidence', () => {
     );
   });
 });
+
+describe('Release with Paystack test payments (fake Paystack)', () => {
+  it('link → not paid yet → paid → PAID; old reference replayed on a new order → REUSED_REF', async () => {
+    const paid = new Set<string>();
+    const payments = {
+      initialize: async (o: { reference: string }) => ({
+        authorizationUrl: `https://checkout.paystack.com/${o.reference}`,
+        reference: o.reference,
+      }),
+      verify: async (ref: string) =>
+        paid.has(ref)
+          ? {
+              status: 'success',
+              reference: ref,
+              amount: 25_000_000,
+              currency: 'NGN',
+              paid_at: new Date(clock).toISOString(),
+              customer: { first_name: 'Ada', last_name: 'Okafor' },
+            }
+          : { status: 'abandoned', reference: ref, amount: 25_000_000, currency: 'NGN' },
+    };
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      payments,
+    });
+    const id = pairedSession();
+
+    const r = await rt.openP2POrderWithPayment(250_000, 'Ada Okafor');
+    expect(r.checkoutUrl).toMatch(/^https:\/\/checkout\.paystack\.com\/GLAYR-MOCK-/);
+
+    await rt.input(id, 'tap'); // buyer has not paid
+    expect(lastScreen()!.lines[1]).toBe("NO MONEY · don't release");
+
+    clock += 2_000;
+    paid.add(r.order.externalId.replace(/^/, 'GLAYR-'));
+    await rt.input(id, 'tap');
+    expect(lastScreen()!.lines.slice(1)).toEqual([
+      'PAID · name matches',
+      'Hold to release',
+      'MOCK',
+    ]);
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines[0]).toBe('RELEASED');
+
+    clock += 2_000;
+    rt.openP2POrder(250_000, 'Ada Okafor');
+    const replay = await rt.replayPayment(`GLAYR-${r.order.externalId}`);
+    expect(replay!.verdict).toBe('REUSED_REF');
+    expect(lastScreen()!.lines[1]).toBe('REUSED REFERENCE');
+  });
+});

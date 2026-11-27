@@ -37,6 +37,7 @@ import {
 } from './engines/guard.ts';
 import { matchCredit, type ReleaseResult } from './engines/release.ts';
 import { TradeEngine, type TradeEvent, type WearSignalSource } from './engines/trade.ts';
+import { parseChargeSuccess } from './paystackWebhook.ts';
 import {
   checkClaims,
   type TruthReport,
@@ -92,6 +93,21 @@ export interface RuntimeDeps {
   wallet: WalletHistoryAdapter;
   guardCtx: GuardContext;
   p2p?: BybitP2PMockAdapter;
+  /** Paystack TEST mode: start a payment for the order and ask Paystack whether it arrived. */
+  payments?: {
+    initialize(o: {
+      amountMinor: number;
+      email: string;
+      reference: string;
+      currency?: string;
+    }): Promise<{
+      authorizationUrl: string;
+      reference: string;
+    }>;
+    verify(reference: string): Promise<Record<string, unknown>>;
+  };
+  /** Paystack customer used as the demo buyer (its name is the MOCK payer name). */
+  demoPayerEmail?: string;
 }
 
 const SHORT_FINDING: Record<string, string> = {
@@ -117,6 +133,8 @@ export class GlayrRuntime {
     { evidenceId: number; brand?: string; guard: GuardResult; truth?: TruthReport } | undefined;
   private order: ActiveOrder | undefined;
   private pressStartedAt: number | undefined;
+  private pendingRefs: string[] = [];
+  private lastPollAt = 0;
   private readonly d: RuntimeDeps;
   private readonly p2p: BybitP2PMockAdapter;
 
@@ -295,6 +313,11 @@ export class GlayrRuntime {
       if (s && !s.tgUserId && (s.pairCodeExpiresAt ?? 0) < now) this.showPairCode(s, now);
     }
     if (this.order && !this.order.released && this.screen.screen === 'ORDER') this.showOrder();
+    // Ask Paystack about started payments every 5 s while an order is open (no public webhook URL needed).
+    if (this.pendingRefs.length > 0 && now - this.lastPollAt >= 5_000) {
+      this.lastPollAt = now;
+      void this.pollPayments();
+    }
     return this.d.trade.tick(this.d.now());
   }
 
@@ -511,8 +534,71 @@ export class GlayrRuntime {
       now,
     );
     this.order = order;
+    this.pendingRefs = [];
     this.showOrder();
     return order;
+  }
+
+  /**
+   * Open an order and start a real Paystack TEST-mode payment for its exact amount.
+   * Returns the checkout link for the (demo) buyer; Glayr never sees card details.
+   */
+  async openP2POrderWithPayment(
+    fiatAmount: number,
+    buyerRealName: string,
+    payerEmail?: string,
+  ): Promise<{ order: ActiveOrder; checkoutUrl?: string; error?: string }> {
+    const order = this.openP2POrder(fiatAmount, buyerRealName);
+    if (!this.d.payments) return { order, error: 'Paystack not configured' };
+    const reference = `GLAYR-${order.externalId}`.replace(/[^A-Za-z0-9.=-]/g, '-');
+    try {
+      const init = await this.d.payments.initialize({
+        amountMinor: order.amountMinor,
+        email: payerEmail ?? this.d.demoPayerEmail ?? 'glayr-probe-buyer@example.com',
+        reference,
+        currency: order.currency,
+      });
+      this.pendingRefs.push(init.reference);
+      audit(
+        this.d.db,
+        'release',
+        'PAYMENT_STARTED',
+        { order: order.externalId, ref: init.reference },
+        this.d.now(),
+      );
+      return { order, checkoutUrl: init.authorizationUrl };
+    } catch (e) {
+      return { order, error: (e as Error).message };
+    }
+  }
+
+  /** Ask Paystack about payments started for the open order; ingest any that succeeded. */
+  async pollPayments(): Promise<void> {
+    if (!this.d.payments || !this.order || this.order.released) return;
+    for (const ref of [...this.pendingRefs]) {
+      try {
+        const data = await this.d.payments.verify(ref);
+        const credit = parseChargeSuccess(JSON.stringify({ event: 'charge.success', data }));
+        if (credit) {
+          this.pendingRefs = this.pendingRefs.filter((r) => r !== ref);
+          this.ingestCredit(credit);
+        }
+      } catch {
+        // Not paid yet (or Paystack unreachable): keep it pending; the order stays unreleased.
+      }
+    }
+  }
+
+  /**
+   * Demo of a reused proof of payment: a buyer presents an OLD Paystack reference for a new order.
+   * The data comes from Paystack (real), then goes through the same ledger checks.
+   */
+  async replayPayment(reference: string): Promise<ReleaseResult | undefined> {
+    if (!this.d.payments) return undefined;
+    const data = await this.d.payments.verify(reference);
+    const credit = parseChargeSuccess(JSON.stringify({ event: 'charge.success', data }));
+    if (!credit) return undefined;
+    return this.ingestCredit(credit).result;
   }
 
   /** Paystack webhook delivered a verified charge.success. */
@@ -728,8 +814,10 @@ export class GlayrRuntime {
         }
         break;
       case 'ORDER':
-        if (action === 'tap') this.checkPayment();
-        else if (isHold) this.release();
+        if (action === 'tap') {
+          await this.pollPayments();
+          this.checkPayment();
+        } else if (isHold) this.release();
         else if (action === 'double_tap') this.show(this.homeScreen());
         break;
       case 'AWAY_REPORT':

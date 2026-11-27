@@ -141,9 +141,15 @@ export function createBot(
     if (deny) return void (await ctx.reply(deny));
     const m = ctx.match.trim().match(/^(\d{1,9})\s+(.{3,60})$/);
     if (!m) return void (await ctx.reply('Usage: /p2p 250000 Ada Okafor'));
-    const o = runtime.openP2POrder(Number(m[1]), m[2]!.trim());
+    const r = await runtime.openP2POrderWithPayment(Number(m[1]), m[2]!.trim());
     await ctx.reply(
-      `Demo P2P order ${o.externalId} opened [Bybit P2P: MOCK]. It is on your glasses now.`,
+      [
+        `Demo P2P order ${r.order.externalId} opened [Bybit P2P: MOCK]. It is on your glasses now.`,
+        r.checkoutUrl
+          ? `Buyer's payment link (Paystack TEST mode — use a Paystack test card, never a real one):\n${r.checkoutUrl}`
+          : `No payment link: ${r.error ?? 'Paystack not configured'}`,
+        'Tap on the glasses checks the bank side. Hold releases only on PAID · name matches.',
+      ].join('\n\n'),
     );
   });
 
