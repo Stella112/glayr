@@ -90,3 +90,24 @@ Gate 1: demo steps 2–4 (Trade, Guard + Truth, Release) run end to end in the s
 
 Bug found on the way: Node's `--env-file` cut the OKX passphrase at a `#` (auth error 50105). Fixed with one shared
 `.env` parser (`packages/shared/src/env.ts`).
+
+**P0-4 Release — DoD met (2026-11-27, live Paystack TEST mode; orders from the Bybit P2P mock):**
+
+| Case                                    | What happened (server audit log + `/dev/state`)                                                                                   | Verdict / glasses                                                                                                        |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Fake screenshot, nobody paid            | Order opened, tap → Paystack shows no successful charge                                                                           | `NO_CREDIT` · `NO MONEY · don't release` (`release-no-money.png`)                                                        |
+| Maris pays the exact amount (test card) | `GLAYR-MOCK-1795808737647-2` verified with Paystack, NGN 250,000.00; payer name from the Paystack customer record (**MOCK** name) | `PAID_MATCH` · `PAID · name matches` → hold 1.5 s → `RELEASED` (mock `order/finish`)                                     |
+| Old reference on a new order            | `/dev/paystack/replay` of the consumed reference → `CREDIT_DUPLICATE`, ledger says it paid `MOCK-…647-2`                          | `REUSED_REF` · `REUSED REFERENCE` (`release-reused-ref.png`); hold → `NOT RELEASED · REUSED_REF` (`release-refused.png`) |
+| Buyer `Chidi Eze`, paid by `Ada Okafor` | Maris paid order `MOCK-1795814123402-1` with the test card; exact amount; name score 0.59 < 0.85                                  | `PAID_NAME_MISMATCH` · `PAID · WRONG NAME`; hold → `RELEASE_REFUSED` (audit, twice)                                      |
+
+Bugs found in the live run and fixed: a later tap turned `REUSED_REF` into `NO MONEY` (`50fc72d`); the 1 s countdown
+redraw hid `NOT RELEASED` at once (`46bf4a8`); most order cards had no `MOCK` tag (`82a48e8`); `⚠` and `₦` are not in
+the glasses font and were drawn blank (`9ee3efc`, see `docs/UNVERIFIED.md`).
+
+**P0-2 Guard + P0-3 Truth (2026-11-27, live Telegram forward + live OKX demo reads + MOCK wallet history):** Maris's
+second account sent a fake "Bybit Support" pending-withdrawal message; Maris forwarded it to the bot. Audit, same
+millisecond the update was handled: `GUARD HIGH [FIRST_CONTACT_STAFF, STAFF_CLAIM, URGENCY_MONEY] brand Bybit` →
+`truth CLAIM_FALSE (usesMock: true)`; evidence row 1 stored (masked, 120 chars); Telegram reply with reasons; glasses
+`Fake Bybit support / No withdrawal pending / Tap: block · Hold: SOS / MOCK`. Not yet measured: forward-to-glasses
+latency (needs the message's Telegram `date`); deletion of the original by the sender (the evidence is the bot's own
+copy, stored at forward time, so it does not depend on the original).
