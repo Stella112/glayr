@@ -1,0 +1,291 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import type { ServerToGlasses } from '@glayr/shared';
+import { openDb, setTrustedContact, type DB } from '../src/db.ts';
+import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.ts';
+import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
+import { GlayrRuntime, maskEvidence } from '../src/runtime.ts';
+
+class FakeExchange implements DeadMansSwitchExchange {
+  readonly label = 'OKX demo';
+  readonly asset = 'BTC-USDT';
+  readonly minWindowS = 10;
+  readonly maxWindowS = 120;
+  open = 2;
+  price = 60_000;
+  async checkReady() {
+    return { ok: true as const };
+  }
+  async heartbeat() {}
+  async disarm() {}
+  async cancelAllNow() {
+    const n = this.open;
+    this.open = 0;
+    return { cancelled: n };
+  }
+  async snapshot() {
+    return { openOrders: this.open, positionsOpen: 0, price: this.price };
+  }
+  async balances() {
+    return [{ ccy: 'USDT', availBal: '5000', eq: '5000' }];
+  }
+  async listPending() {
+    return [];
+  }
+}
+
+const OWNER = 1001;
+const CONTACT = 2002;
+let db: DB;
+let rt: GlayrRuntime;
+let ex: FakeExchange;
+let clock: number;
+let sent: Array<{ to: number; text: string }>;
+let glasses: Array<{ id: string; msg: ServerToGlasses }>;
+
+const lastScreen = () => {
+  const s = glasses.filter((g) => g.msg.type === 'screen').at(-1)?.msg;
+  return s && s.type === 'screen' ? s : undefined;
+};
+
+beforeEach(() => {
+  db = openDb(':memory:');
+  ex = new FakeExchange();
+  clock = 1_800_000_000_000;
+  sent = [];
+  glasses = [];
+  const trade = new TradeEngine(ex, { heartbeatIntervalS: 30, windowS: 60, presenceTimeoutS: 15 });
+  rt = new GlayrRuntime({
+    db,
+    now: () => clock,
+    notifier: { send: async (to, text) => void sent.push({ to, text }) },
+    sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+    trade,
+    truthSource: ex,
+    wallet: new MockWalletHistoryAdapter(),
+    guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+  });
+});
+
+function pairedSession(): string {
+  const id = rt.hello();
+  const pair = lastScreen()!;
+  expect(pair.screen).toBe('PAIR');
+  const code = pair.lines[1]!.replace(/\D/g, '');
+  expect(rt.pair(OWNER, code)).toEqual({ ok: true });
+  return id;
+}
+
+describe('pairing', () => {
+  it('shows a 6-digit code and binds the Telegram user', () => {
+    pairedSession();
+    expect(rt.owner()).toBe(OWNER);
+    expect(lastScreen()!.screen).toBe('HOME');
+  });
+
+  it('rejects a wrong or expired code', () => {
+    rt.hello();
+    expect(rt.pair(OWNER, '000000x').ok).toBe(false);
+    const code = lastScreen()!.lines[1]!.replace(/\D/g, '');
+    clock += 11 * 60_000;
+    expect(rt.pair(OWNER, code).ok).toBe(false);
+  });
+
+  it('a second Telegram account cannot take over paired glasses', () => {
+    pairedSession();
+    rt.hello();
+    const code = lastScreen()!.lines[1]!.replace(/\D/g, '');
+    expect(rt.pair(9999, code).ok).toBe(false);
+  });
+
+  it('restores a known session after reconnect', () => {
+    const id = pairedSession();
+    rt.disconnected(id);
+    expect(rt.hello(id)).toBe(id);
+    expect(glasses.at(-2)!.msg).toMatchObject({ type: 'session', paired: true });
+  });
+});
+
+describe('demo step 2 — Trade', () => {
+  it('arm with SIMULATED wear → glasses off cancels → back shows away report', async () => {
+    const id = pairedSession();
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    expect(await rt.arm()).toMatch(/^ARMED/);
+    expect(lastScreen()!.lines[0]).toBe('ARMED · OKX demo');
+
+    rt.sim.wearing = false;
+    clock += 5_000;
+    await rt.presence(id, null, 'none');
+    expect(lastScreen()!.lines).toEqual(['AWAY · 2 orders cancelled']);
+    expect(sent.at(-1)!.text).toMatch(/2 order\(s\) cancelled/);
+
+    rt.sim.wearing = true;
+    ex.price = 57_600;
+    clock += 20_000;
+    await rt.presence(id, null, 'none');
+    expect(lastScreen()!).toMatchObject({
+      screen: 'AWAY_REPORT',
+      lines: ['Back · BTC -4.0%', '2 orders cancelled', 'No open positions · safe'],
+    });
+    expect(sent.at(-1)!.text).toMatch(/Away report/);
+  });
+
+  it('refuses to arm with no wear signal at all', async () => {
+    const id = pairedSession();
+    await rt.presence(id, null, 'none');
+    expect(await rt.arm()).toMatch(/Not armed/);
+  });
+
+  it('real device wear status wins over the simulated toggle', async () => {
+    const id = pairedSession();
+    rt.sim.wearing = true;
+    await rt.presence(id, false, 'device');
+    expect(await rt.arm()).toMatch(/Put the glasses on/);
+  });
+
+  it('/kill cancels and disarms', async () => {
+    const id = pairedSession();
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    await rt.arm();
+    expect(await rt.kill()).toMatch(/2 order\(s\) cancelled/);
+  });
+});
+
+describe('demo step 3 — Guard + Truth', () => {
+  const DEMO = {
+    text: 'Hello, this is Bybit Support. A withdrawal of 2,450 USDT from your account is pending. If this was not you, reply within 10 minutes so we can cancel it.',
+    chatId: 'c1',
+    messageId: 'm1',
+    sender: { displayName: 'Bybit Support', username: 'bybit_support_desk_demo' },
+  };
+
+  it('forwarded fake support → ALERT card with "No withdrawal pending" (MOCK) + reply with reasons', async () => {
+    const id = pairedSession();
+    void id;
+    const reply = await rt.handleForward(OWNER, DEMO);
+    expect(lastScreen()).toMatchObject({
+      screen: 'ALERT',
+      lines: ['⚠ Fake Bybit support', 'No withdrawal pending', 'Tap: block · Hold: SOS', 'MOCK'],
+      mock: true,
+    });
+    expect(reply).toMatch(/HIGH risk/);
+    expect(reply).toMatch(/Glayr found no pending withdrawal \[MOCK: wallet history\]/);
+    const ev = db.prepare('SELECT masked_text FROM evidence').get() as { masked_text: string };
+    expect(ev.masked_text).toContain('B**** S******');
+    expect(ev.masked_text).not.toContain('Bybit Support');
+  });
+
+  it('benign message → no glasses alert', async () => {
+    pairedSession();
+    const reply = await rt.handleForward(OWNER, {
+      text: 'I bought some BTC on OKX today, see you tomorrow',
+      chatId: 'c',
+      messageId: 'm',
+    });
+    expect(reply).toMatch(/nothing suspicious/);
+    expect(lastScreen()!.screen).toBe('HOME');
+  });
+
+  it('tap marks scam; hold (≥1.5 s) sends SOS to the trusted contact', async () => {
+    const id = pairedSession();
+    await rt.handleForward(OWNER, DEMO);
+    await rt.input(id, 'tap');
+    expect(lastScreen()!.lines[0]).toBe('MARKED AS SCAM');
+
+    setTrustedContact(db, OWNER, CONTACT);
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines[0]).toBe('SOS SENT');
+    expect(sent.find((s) => s.to === CONTACT)!.text).toMatch(/Glayr SOS/);
+  });
+
+  it('a short press is not a hold', async () => {
+    const id = pairedSession();
+    await rt.handleForward(OWNER, DEMO);
+    setTrustedContact(db, OWNER, CONTACT);
+    await rt.input(id, 'long_press');
+    clock += 500;
+    await rt.input(id, 'long_press_release');
+    expect(sent.some((s) => s.to === CONTACT)).toBe(false);
+  });
+
+  it('SOS without a trusted contact tells the user', async () => {
+    pairedSession();
+    expect(await rt.sos()).toBe(false);
+    expect(lastScreen()!.lines[0]).toBe('NO TRUSTED CONTACT');
+  });
+});
+
+describe('demo step 4 — Release', () => {
+  const credit = (over = {}) => ({
+    provider: 'paystack' as const,
+    reference: 'T-REF-1',
+    amountMinor: 25_000_000,
+    currency: 'NGN',
+    senderName: 'Ada Okafor',
+    senderNameIsMock: true,
+    receivedAt: 0,
+    ...over,
+  });
+
+  it('fake screenshot → NO MONEY; real credit → PAID; hold → RELEASED; same reference again → REUSED', async () => {
+    const id = pairedSession();
+    rt.openP2POrder(250_000, 'Ada Okafor');
+    expect(lastScreen()!.lines).toEqual([
+      'Order ₦250,000 · 15:00 left',
+      'Waiting for payment',
+      'Tap: check · Hold: release',
+    ]);
+
+    await rt.input(id, 'tap');
+    expect(lastScreen()!.lines[1]).toBe("NO MONEY · don't release");
+
+    // Hold does not release without money.
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines[0]).toBe('NOT RELEASED');
+
+    clock += 1_000;
+    const r = rt.ingestCredit(credit({ receivedAt: clock }));
+    expect(r.result!.verdict).toBe('PAID_MATCH');
+    expect(lastScreen()!.lines.slice(1)).toEqual([
+      'PAID · name matches',
+      'Hold to release',
+      'MOCK',
+    ]);
+
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines[0]).toBe('RELEASED');
+
+    // A second order paid with the same proof.
+    rt.openP2POrder(250_000, 'Ada Okafor');
+    const replay = rt.ingestCredit(credit({ receivedAt: clock + 1 }));
+    expect(replay.stored).toBe(false);
+    expect(replay.result!.verdict).toBe('REUSED_REF');
+    expect(lastScreen()!.lines[1]).toBe('REUSED REFERENCE');
+  });
+
+  it('third-party payer → wrong name, cannot release', async () => {
+    const id = pairedSession();
+    rt.openP2POrder(250_000, 'Ada Okafor');
+    rt.ingestCredit(credit({ senderName: 'Bola Adeyemi', receivedAt: clock + 1 }));
+    expect(lastScreen()!.lines[1]).toBe('PAID · WRONG NAME');
+    await rt.input(id, 'long_press');
+    clock += 2_000;
+    await rt.input(id, 'long_press_release');
+    expect(rt.release().ok).toBe(false);
+  });
+});
+
+describe('maskEvidence', () => {
+  it('masks names and long digit runs', () => {
+    expect(maskEvidence('Bybit Support here, code 12345678', 'Bybit Support')).toBe(
+      'B**** S****** here, code 12******',
+    );
+  });
+});

@@ -1,0 +1,732 @@
+/**
+ * Glayr runtime: sessions + pairing, presence, the three P0 flows (Trade, Guard→Truth, Release), what the glasses
+ * show, and what goes to Telegram. All decisions happen here and are written to the audit log (CLAUDE.md §5).
+ *
+ * Hackathon scope: one exchange account (keys from .env) bound to the first Telegram user who pairs ("owner").
+ * Multi-user key storage comes with the Mini App (P1-1).
+ */
+import { randomBytes, randomInt } from 'node:crypto';
+import {
+  copy,
+  maskName,
+  type InputAction,
+  type InputSource,
+  type Lines,
+  type ScreenName,
+  type ServerToGlasses,
+  type WearSource,
+} from '@glayr/shared';
+import { BybitP2PMockAdapter, fiatToMinor } from '@glayr/adapters';
+import {
+  audit,
+  consumeCredit,
+  dbLedger,
+  insertCredit,
+  listCredits,
+  saveVerdict,
+  storeEvidence,
+  upsertUser,
+  type DB,
+  type StoredCredit,
+} from './db.ts';
+import {
+  detectScam,
+  type GuardContext,
+  type GuardInput,
+  type GuardResult,
+} from './engines/guard.ts';
+import { matchCredit, type ReleaseResult } from './engines/release.ts';
+import { TradeEngine, type TradeEvent, type WearSignalSource } from './engines/trade.ts';
+import {
+  checkClaims,
+  type TruthReport,
+  type TruthSource,
+  type WalletHistoryAdapter,
+} from './engines/truth.ts';
+
+export const PAIR_CODE_TTL_MS = 10 * 60_000;
+export const HOLD_TO_CONFIRM_MS = 1_500;
+
+export interface Notifier {
+  send(tgUserId: number, text: string): Promise<void>;
+}
+
+/** SIMULATED SIGNAL overrides from the dev panel (the simulator emits no device status / speaker role / source). */
+export interface SimSignal {
+  wearing: boolean | null; // null = no override
+  speaker: 'self' | 'other' | 'unknown';
+  longPressSource: InputSource;
+}
+
+interface Session {
+  id: string;
+  tgUserId?: number;
+  pairCode?: string;
+  pairCodeExpiresAt?: number;
+}
+
+interface ActiveOrder {
+  externalId: string;
+  amountMinor: number;
+  currency: string;
+  buyerRealName: string;
+  createdAt: number;
+  expiresAt: number;
+  last?: ReleaseResult;
+  released: boolean;
+}
+
+interface Screen {
+  screen: ScreenName;
+  lines: Lines;
+  mock: boolean;
+}
+
+export interface RuntimeDeps {
+  db: DB;
+  now: () => number;
+  notifier: Notifier;
+  sendToGlasses: (sessionId: string, msg: ServerToGlasses) => void;
+  trade: TradeEngine;
+  truthSource: TruthSource;
+  wallet: WalletHistoryAdapter;
+  guardCtx: GuardContext;
+  p2p?: BybitP2PMockAdapter;
+}
+
+const SHORT_FINDING: Record<string, string> = {
+  WITHDRAWAL_PENDING: 'No withdrawal pending',
+  ACCOUNT_FROZEN: 'Account is not frozen',
+  FUNDS_AT_RISK: 'Balances look normal',
+};
+
+/** Evidence masking: names masked, long digit runs (accounts, codes) masked. */
+export function maskEvidence(text: string, senderName?: string): string {
+  let out = text.replace(/\d{6,}/g, (d) => d.slice(0, 2) + '*'.repeat(d.length - 2));
+  if (senderName) out = out.split(senderName).join(maskName(senderName));
+  return out;
+}
+
+export class GlayrRuntime {
+  readonly sim: SimSignal = { wearing: null, speaker: 'unknown', longPressSource: 'unknown' };
+  private readonly sessions = new Map<string, Session>();
+  private readonly connected = new Set<string>();
+  private ownerTgId: number | undefined;
+  private screen: Screen = { screen: 'HOME', lines: copy.home(false, 'OKX demo'), mock: false };
+  private lastAlert:
+    { evidenceId: number; brand?: string; guard: GuardResult; truth?: TruthReport } | undefined;
+  private order: ActiveOrder | undefined;
+  private pressStartedAt: number | undefined;
+  private readonly d: RuntimeDeps;
+  private readonly p2p: BybitP2PMockAdapter;
+
+  constructor(deps: RuntimeDeps) {
+    this.d = deps;
+    this.p2p = deps.p2p ?? new BybitP2PMockAdapter();
+    deps.trade.onEvent((e) => this.onTradeEvent(e));
+    this.screen = this.homeScreen();
+  }
+
+  // ── sessions and pairing ───────────────────────────────────────────────────────────────────────────────
+
+  /** Glasses connected. Returns the session id (new or restored) and pushes the right screen. */
+  hello(requested?: string): string {
+    const now = this.d.now();
+    let s = requested ? this.sessions.get(requested) : undefined;
+    if (!s && requested) {
+      const row = this.d.db
+        .prepare(
+          'SELECT s.glasses_session_id id, u.tg_user_id tg FROM sessions s LEFT JOIN users u ON u.id = s.user_id WHERE glasses_session_id = ?',
+        )
+        .get(requested) as { id: string; tg: number | null } | undefined;
+      if (row) {
+        s = { id: row.id, ...(row.tg ? { tgUserId: row.tg } : {}) };
+        this.sessions.set(s.id, s);
+        if (row.tg && this.ownerTgId === undefined) this.ownerTgId = row.tg;
+      }
+    }
+    if (!s) {
+      s = { id: randomBytes(12).toString('hex') };
+      this.sessions.set(s.id, s);
+      this.d.db.prepare('INSERT INTO sessions (glasses_session_id) VALUES (?)').run(s.id);
+    }
+    this.connected.add(s.id);
+    this.d.sendToGlasses(s.id, { type: 'session', sessionId: s.id, paired: Boolean(s.tgUserId) });
+    if (!s.tgUserId) {
+      if (!s.pairCode || (s.pairCodeExpiresAt ?? 0) < now) {
+        s.pairCode = String(randomInt(0, 1_000_000)).padStart(6, '0');
+        s.pairCodeExpiresAt = now + PAIR_CODE_TTL_MS;
+        this.d.db
+          .prepare(
+            'UPDATE sessions SET pair_code = ?, pair_code_expires_at = ? WHERE glasses_session_id = ?',
+          )
+          .run(s.pairCode, s.pairCodeExpiresAt, s.id);
+      }
+      this.d.sendToGlasses(s.id, {
+        type: 'screen',
+        screen: 'PAIR',
+        lines: copy.pair(s.pairCode),
+        mock: false,
+      });
+    } else {
+      this.d.sendToGlasses(s.id, { type: 'screen', ...this.screen });
+    }
+    return s.id;
+  }
+
+  disconnected(sessionId: string): void {
+    this.connected.delete(sessionId);
+  }
+
+  /** /pair <code> from Telegram. */
+  pair(tgUserId: number, code: string): { ok: true } | { ok: false; reason: string } {
+    const now = this.d.now();
+    const s = [...this.sessions.values()].find(
+      (x) => x.pairCode === code && (x.pairCodeExpiresAt ?? 0) >= now,
+    );
+    if (!s)
+      return {
+        ok: false,
+        reason: 'Code not found or expired. Look at the glasses for the current code.',
+      };
+    if (this.ownerTgId !== undefined && this.ownerTgId !== tgUserId) {
+      return { ok: false, reason: 'These glasses belong to another Telegram account.' };
+    }
+    const userId = upsertUser(this.d.db, tgUserId, now);
+    this.d.db
+      .prepare(
+        'UPDATE sessions SET user_id = ?, paired_at = ?, pair_code = NULL WHERE glasses_session_id = ?',
+      )
+      .run(userId, now, s.id);
+    s.tgUserId = tgUserId;
+    delete s.pairCode;
+    this.ownerTgId = tgUserId;
+    audit(this.d.db, `tg:${tgUserId}`, 'PAIRED', { session: s.id.slice(0, 6) }, now);
+    this.d.sendToGlasses(s.id, { type: 'session', sessionId: s.id, paired: true });
+    this.show(this.homeScreen());
+    return { ok: true };
+  }
+
+  owner(): number | undefined {
+    return this.ownerTgId;
+  }
+
+  isOwner(tgUserId: number): boolean {
+    return this.ownerTgId === tgUserId;
+  }
+
+  // ── screens ──────────────────────────────────────────────────────────────────────────────────────────
+
+  private homeScreen(lastEvent?: string): Screen {
+    const st = this.d.trade.status();
+    const armed = st.state === 'ARMED';
+    if (st.state === 'BLOCKED')
+      return {
+        screen: 'HOME',
+        lines: copy.tradeBlocked(st.blockDetail ?? st.blockReason ?? ''),
+        mock: false,
+      };
+    if (st.state === 'AWAY')
+      return {
+        screen: 'HOME',
+        lines: copy.tradeAway(st.lastAwayReport?.cancelled ?? 0),
+        mock: false,
+      };
+    return { screen: 'HOME', lines: copy.home(armed, st.exchange, lastEvent), mock: false };
+  }
+
+  private show(s: Screen): void {
+    this.screen = s;
+    for (const id of this.connected) {
+      const sess = this.sessions.get(id);
+      if (sess?.tgUserId) this.d.sendToGlasses(id, { type: 'screen', ...s });
+    }
+  }
+
+  currentScreen(): Screen {
+    return this.screen;
+  }
+
+  private notifyOwner(text: string): void {
+    if (this.ownerTgId === undefined) return;
+    this.d.notifier.send(this.ownerTgId, text).catch(() => undefined);
+  }
+
+  // ── presence and Trade ───────────────────────────────────────────────────────────────────────────────
+
+  /** Presence ping from the glasses. Freshness always comes from the glasses; the value may be SIMULATED. */
+  async presence(sessionId: string, isWearing: boolean | null, source: WearSource): Promise<void> {
+    const s = this.sessions.get(sessionId);
+    if (!s?.tgUserId) return;
+    const now = this.d.now();
+    let wear: boolean;
+    let src: WearSignalSource;
+    if (source === 'device' && isWearing !== null) {
+      wear = isWearing;
+      src = 'device';
+    } else if (this.sim.wearing !== null) {
+      wear = this.sim.wearing;
+      src = 'simulated';
+    } else {
+      wear = false;
+      src = 'none';
+    }
+    this.d.db
+      .prepare(
+        'UPDATE sessions SET last_presence_at = ?, is_wearing = ? WHERE glasses_session_id = ?',
+      )
+      .run(now, wear ? 1 : 0, sessionId);
+    await this.d.trade.presence(wear, src, now);
+  }
+
+  tick(): Promise<void> {
+    if (this.order && !this.order.released && this.screen.screen === 'ORDER') this.showOrder();
+    return this.d.trade.tick(this.d.now());
+  }
+
+  async arm(): Promise<string> {
+    const st = await this.d.trade.arm(this.d.now());
+    return st.state === 'ARMED'
+      ? `ARMED · ${st.exchange}. Orders stay live only while your glasses are on.`
+      : `Not armed: ${st.blockDetail ?? st.blockReason ?? st.state}`;
+  }
+
+  async disarm(): Promise<string> {
+    await this.d.trade.disarm();
+    this.show(this.homeScreen());
+    return 'Disarmed. The exchange timer is off.';
+  }
+
+  async kill(): Promise<string> {
+    const r = await this.d.trade.kill();
+    this.show(this.homeScreen('Remote kill'));
+    return r.cancelFailed
+      ? 'Kill sent. Cancel failed on the exchange; check open orders in the exchange app.'
+      : `Kill done: ${r.cancelled} order(s) cancelled, timer off.`;
+  }
+
+  private onTradeEvent(e: TradeEvent): void {
+    const now = this.d.now();
+    switch (e.type) {
+      case 'STATE':
+        audit(
+          this.d.db,
+          'trade',
+          `STATE ${e.from}→${e.to}`,
+          { reason: e.status.blockReason, wear: e.status.wearSource },
+          now,
+        );
+        if (e.to === 'ARMED' || e.to === 'BLOCKED' || e.to === 'DISARMED') {
+          if (this.screen.screen === 'HOME' || this.screen.screen === 'PAIR' || e.to === 'BLOCKED')
+            this.show(this.homeScreen());
+        }
+        if (e.to === 'BLOCKED')
+          this.notifyOwner(`Glayr Trade blocked: ${e.status.blockDetail ?? e.status.blockReason}`);
+        break;
+      case 'AWAY':
+        audit(this.d.db, 'trade', 'AWAY', e, now);
+        this.show({ screen: 'HOME', lines: copy.tradeAway(e.cancelled), mock: false });
+        this.notifyOwner(
+          e.cancelFailed
+            ? 'Glasses off. Cancel failed — the exchange timer will cancel your orders within the window.'
+            : `Glasses off: ${e.cancelled} order(s) cancelled on ${this.d.trade.status().exchange}.`,
+        );
+        break;
+      case 'AWAY_REPORT': {
+        const r = e.report;
+        audit(this.d.db, 'trade', 'AWAY_REPORT', r, now);
+        const lines = copy.awayReport({
+          asset: this.d.trade.status().asset.split('-')[0] ?? 'BTC',
+          ...(r.pricePct !== undefined ? { pricePct: r.pricePct } : {}),
+          cancelled: r.cancelled,
+          positionsOpen: r.positionsOpen,
+        });
+        this.show({ screen: 'AWAY_REPORT', lines, mock: false });
+        this.notifyOwner(
+          [
+            'Back. Away report:',
+            `• away ${Math.round(r.awayMs / 1000)} s`,
+            `• ${r.cancelled} order(s) cancelled${r.cancelFailed ? ' (exchange timer)' : ''}`,
+            r.pricePct !== undefined
+              ? `• price ${r.pricePct >= 0 ? '+' : ''}${r.pricePct.toFixed(2)}%`
+              : '• price unavailable',
+            `• open positions: ${r.positionsOpen}`,
+          ].join('\n'),
+        );
+        break;
+      }
+      case 'HEARTBEAT_FAILED':
+        audit(
+          this.d.db,
+          'trade',
+          'HEARTBEAT_FAILED',
+          { failures: e.failures, detail: e.detail },
+          now,
+        );
+        if (e.failures === 1)
+          this.notifyOwner(
+            'Heartbeat to the exchange failed. Still armed: if it keeps failing, the exchange cancels your orders by itself.',
+          );
+        break;
+    }
+  }
+
+  // ── Guard → Truth ────────────────────────────────────────────────────────────────────────────────────
+
+  /** A message the owner forwarded to the bot. Returns the Telegram reply text. */
+  async handleForward(
+    tgUserId: number,
+    msg: { text: string; chatId: string; messageId: string; sender?: GuardInput['sender'] },
+  ): Promise<string> {
+    const now = this.d.now();
+    const guard = detectScam(
+      { text: msg.text, forwardedPrivateDm: true, ...(msg.sender ? { sender: msg.sender } : {}) },
+      this.d.guardCtx,
+    );
+    const userId = upsertUser(this.d.db, tgUserId, now);
+    saveVerdict(this.d.db, 'guard', msg.messageId, guard.risk, guard.codes, now);
+    audit(
+      this.d.db,
+      `tg:${tgUserId}`,
+      'GUARD',
+      { risk: guard.risk, codes: guard.codes, brand: guard.brand },
+      now,
+    );
+
+    if (guard.risk === 'LOW') {
+      return 'Glayr found nothing suspicious in this message. Stay careful: real exchange staff never DM you first.';
+    }
+
+    const senderName = msg.sender?.displayName ?? msg.sender?.username;
+    const evidenceId = storeEvidence(
+      this.d.db,
+      {
+        userId,
+        chatId: msg.chatId,
+        messageId: msg.messageId,
+        maskedText: maskEvidence(msg.text, senderName),
+      },
+      now,
+    );
+
+    let truth: TruthReport | undefined;
+    if (guard.accountClaims.length > 0) {
+      truth = await checkClaims(guard.accountClaims, this.d.truthSource, this.d.wallet, now);
+      saveVerdict(this.d.db, 'truth', msg.messageId, truth.verdict, truth.claims, now);
+      audit(
+        this.d.db,
+        'truth',
+        'VERDICT',
+        { verdict: truth.verdict, usesMock: truth.usesMock },
+        now,
+      );
+    }
+    this.lastAlert = {
+      evidenceId,
+      guard,
+      ...(guard.brand ? { brand: guard.brand } : {}),
+      ...(truth ? { truth } : {}),
+    };
+
+    // Glasses: one card with the claim and Glayr's finding.
+    const disproved = truth?.claims.find((c) => c.result === 'DISPROVED');
+    const finding = disproved
+      ? (SHORT_FINDING[disproved.claim] ?? 'Claim not found')
+      : truth
+        ? 'Glayr could not check'
+        : (guard.reasons[0] ?? 'Looks like a scam');
+    const mock = Boolean(disproved?.mock);
+    this.show({ screen: 'ALERT', lines: copy.guardWithTruth(guard.brand, finding, mock), mock });
+
+    const lines = [
+      `⚠️ ${guard.risk} risk${guard.brand ? ` · claims to be ${guard.brand}` : ''}`,
+      ...guard.reasons.map((r) => `• ${r}`),
+    ];
+    if (truth) {
+      lines.push('', `Glayr checked ${truth.exchange}:`);
+      for (const c of truth.claims)
+        lines.push(`• ${c.finding}${c.mock ? ' [MOCK: wallet history]' : ''}`);
+      lines.push('Glayr can disprove claims; it cannot prove who is messaging you.');
+    }
+    lines.push(
+      '',
+      `Evidence #${evidenceId} saved (masked). On the glasses: tap = mark scam, hold = SOS.`,
+    );
+    return lines.join('\n');
+  }
+
+  // ── Release ──────────────────────────────────────────────────────────────────────────────────────────
+
+  /** Demo: a P2P buyer opens an order on the MOCK Bybit adapter. */
+  openP2POrder(fiatAmount: number, buyerRealName: string, payWindowS = 900): ActiveOrder {
+    const now = this.d.now();
+    const item = this.p2p.createSellOrder({
+      fiatAmount,
+      currencyId: 'NGN',
+      tokenId: 'USDT',
+      buyerRealName,
+      now,
+      payWindowS,
+    });
+    const order: ActiveOrder = {
+      externalId: item.id,
+      amountMinor: fiatToMinor(item.amount),
+      currency: item.currencyId,
+      buyerRealName: item.buyerRealName,
+      createdAt: Number(item.createDate),
+      expiresAt: now + payWindowS * 1000,
+      released: false,
+    };
+    this.d.db
+      .prepare(
+        'INSERT OR IGNORE INTO p2p_orders (external_id, amount_minor, currency, buyer_real_name, status, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(
+        order.externalId,
+        order.amountMinor,
+        order.currency,
+        order.buyerRealName,
+        item.status,
+        order.createdAt,
+      );
+    audit(
+      this.d.db,
+      'release',
+      'ORDER_OPENED',
+      { id: order.externalId, amountMinor: order.amountMinor, mock: true },
+      now,
+    );
+    this.order = order;
+    this.showOrder();
+    return order;
+  }
+
+  /** Paystack webhook delivered a verified charge.success. */
+  ingestCredit(c: StoredCredit): { stored: boolean; result?: ReleaseResult } {
+    const stored = insertCredit(this.d.db, c);
+    audit(
+      this.d.db,
+      'release',
+      stored ? 'CREDIT' : 'CREDIT_DUPLICATE',
+      { ref: c.reference, amountMinor: c.amountMinor, nameMock: c.senderNameIsMock },
+      this.d.now(),
+    );
+    const o = this.order;
+    if (!o || o.released) return { stored };
+    // A payment notification for a reference that already paid ANOTHER order is a replayed proof of payment.
+    const usedBy = stored ? undefined : dbLedger(this.d.db).consumedBy(c.reference);
+    if (usedBy !== undefined && usedBy !== o.externalId) {
+      const result: ReleaseResult = {
+        verdict: 'REUSED_REF',
+        credit: c,
+        reasons: [`reference already paid order ${usedBy}`, 'payment proof reused, do not release'],
+        senderNameIsMock: c.senderNameIsMock,
+      };
+      o.last = result;
+      saveVerdict(this.d.db, 'release', o.externalId, result.verdict, result.reasons, this.d.now());
+      audit(
+        this.d.db,
+        'release',
+        'VERDICT',
+        { order: o.externalId, verdict: 'REUSED_REF', ref: c.reference },
+        this.d.now(),
+      );
+      this.showOrder();
+      this.notifyOwner(
+        [
+          `Order ${o.externalId} [Bybit P2P: MOCK]`,
+          'This payment reference was already used for another order. Do not release.',
+          ...result.reasons.map((r) => `• ${r}`),
+        ].join('\n'),
+      );
+      return { stored, result };
+    }
+    const result = this.checkPayment();
+    return { stored, ...(result ? { result } : {}) };
+  }
+
+  /** Tap on the ORDER card: look at the credits the bank actually sent. */
+  checkPayment(): ReleaseResult | undefined {
+    const o = this.order;
+    if (!o) return undefined;
+    const result = matchCredit(o, listCredits(this.d.db), dbLedger(this.d.db));
+    o.last = result;
+    saveVerdict(this.d.db, 'release', o.externalId, result.verdict, result.reasons, this.d.now());
+    audit(
+      this.d.db,
+      'release',
+      'VERDICT',
+      { order: o.externalId, verdict: result.verdict },
+      this.d.now(),
+    );
+    this.showOrder();
+    const text: Record<string, string> = {
+      PAID_MATCH: 'PAID · name matches. Hold on the glasses to release.',
+      PAID_NAME_MISMATCH: 'Paid by someone else (third-party payer). Do not release.',
+      PARTIAL: 'Amount does not match the order. Do not release.',
+      NO_CREDIT: 'NO MONEY has arrived. A screenshot is not a payment. Do not release.',
+      REUSED_REF: 'This payment reference was already used for another order. Do not release.',
+    };
+    this.notifyOwner(
+      [
+        `Order ${o.externalId} [Bybit P2P: MOCK]`,
+        text[result.verdict] ?? result.verdict,
+        ...result.reasons.map((r) => `• ${r}`),
+      ].join('\n'),
+    );
+    return result;
+  }
+
+  private showOrder(): void {
+    const o = this.order;
+    if (!o) return;
+    const left = Math.max(0, Math.round((o.expiresAt - this.d.now()) / 1000));
+    let state: Lines;
+    let mock = true; // Bybit P2P is always MOCK
+    switch (o.last?.verdict) {
+      case undefined:
+        state = copy.releaseWaiting();
+        break;
+      case 'PAID_MATCH':
+        state = copy.releasePaid(o.last.senderNameIsMock);
+        mock = true;
+        break;
+      case 'PAID_NAME_MISMATCH':
+        state = copy.releaseNameMismatch();
+        break;
+      case 'PARTIAL':
+        state = copy.releasePartial();
+        break;
+      case 'NO_CREDIT':
+        state = copy.releaseNoMoney();
+        break;
+      case 'REUSED_REF':
+        state = copy.releaseReusedRef();
+        break;
+    }
+    this.show({ screen: 'ORDER', lines: copy.releaseCard(o.amountMinor, left, state), mock });
+  }
+
+  /** Hold-to-release: only PAID_MATCH, only once, consumes the credit in the ledger, then MOCK order/finish. */
+  release(): { ok: boolean; message: string } {
+    const o = this.order;
+    const now = this.d.now();
+    if (!o || o.released) return { ok: false, message: 'No open order.' };
+    const result = this.checkPayment();
+    if (!result || result.verdict !== 'PAID_MATCH' || !result.credit) {
+      const v = result?.verdict ?? 'NO_ORDER';
+      this.show({ screen: 'ORDER', lines: copy.releaseRefused(v), mock: true });
+      audit(this.d.db, 'release', 'RELEASE_REFUSED', { order: o.externalId, verdict: v }, now);
+      return { ok: false, message: `Not released: ${v}` };
+    }
+    if (!consumeCredit(this.d.db, result.credit.reference, o.externalId)) {
+      audit(
+        this.d.db,
+        'release',
+        'RELEASE_REFUSED',
+        { order: o.externalId, verdict: 'LEDGER_CONFLICT' },
+        now,
+      );
+      return { ok: false, message: 'Not released: payment already consumed.' };
+    }
+    const fin = this.p2p.finish({ orderId: o.externalId }, now);
+    o.released = fin.ret_code === 0;
+    audit(
+      this.d.db,
+      'release',
+      'RELEASED',
+      { order: o.externalId, ref: result.credit.reference, mock: true },
+      now,
+    );
+    this.show({ screen: 'ORDER', lines: copy.releaseDone(true), mock: true });
+    this.notifyOwner(
+      `Released order ${o.externalId} [Bybit P2P: MOCK]. Payment ${result.credit.reference} is now consumed and cannot be reused.`,
+    );
+    return { ok: true, message: 'Released (MOCK order/finish).' };
+  }
+
+  // ── SOS ──────────────────────────────────────────────────────────────────────────────────────────────
+
+  async sos(): Promise<boolean> {
+    const now = this.d.now();
+    if (this.ownerTgId === undefined) return false;
+    const row = this.d.db
+      .prepare('SELECT trusted_contact_tg_id c FROM users WHERE tg_user_id = ?')
+      .get(this.ownerTgId) as { c: number | null } | undefined;
+    if (!row?.c) {
+      this.show({ screen: 'SOS_SENT', lines: copy.sosNoContact(), mock: false });
+      this.notifyOwner('SOS not sent: no trusted contact. Use /contact to set one.');
+      return false;
+    }
+    const a = this.lastAlert;
+    const text = [
+      '🆘 Glayr SOS',
+      `Your contact pressed SOS on their glasses at ${new Date(now).toISOString()}.`,
+      a
+        ? `They were being targeted: ${a.guard.risk} risk${a.brand ? `, fake ${a.brand} support` : ''}. Evidence #${a.evidenceId} saved.`
+        : '',
+      'Please call them now. Do not send money to anyone on their behalf.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    await this.d.notifier.send(row.c, text);
+    audit(this.d.db, 'sos', 'SENT', { evidence: a?.evidenceId }, now);
+    this.show({ screen: 'SOS_SENT', lines: copy.sosSent(), mock: false });
+    this.notifyOwner('SOS sent to your trusted contact.');
+    return true;
+  }
+
+  // ── input from the glasses ───────────────────────────────────────────────────────────────────────────
+
+  async input(sessionId: string, action: InputAction): Promise<void> {
+    const s = this.sessions.get(sessionId);
+    if (!s?.tgUserId) return;
+    const now = this.d.now();
+    if (action === 'long_press') {
+      this.pressStartedAt = now;
+      return;
+    }
+    const held =
+      action === 'long_press_release' && this.pressStartedAt !== undefined
+        ? now - this.pressStartedAt
+        : 0;
+    if (action === 'long_press_release') this.pressStartedAt = undefined;
+    const isHold = held >= HOLD_TO_CONFIRM_MS;
+
+    switch (this.screen.screen) {
+      case 'ALERT':
+        if (action === 'tap' && this.lastAlert) {
+          audit(
+            this.d.db,
+            `tg:${s.tgUserId}`,
+            'MARKED_SCAM',
+            { evidence: this.lastAlert.evidenceId },
+            now,
+          );
+          this.show({ screen: 'ALERT', lines: copy.markedScam(), mock: false });
+          this.notifyOwner(
+            'Marked as scam. To block the sender: open their chat → ⋮ → Block user. Glayr never acts on your account for you.',
+          );
+        } else if (isHold) {
+          await this.sos();
+        } else if (action === 'double_tap') {
+          this.show(this.homeScreen());
+        }
+        break;
+      case 'ORDER':
+        if (action === 'tap') this.checkPayment();
+        else if (isHold) this.release();
+        else if (action === 'double_tap') this.show(this.homeScreen());
+        break;
+      case 'AWAY_REPORT':
+      case 'SOS_SENT':
+        if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
+        break;
+      case 'HOME':
+        if (action === 'down' && this.order && !this.order.released) this.showOrder();
+        break;
+      default:
+        break;
+    }
+  }
+}
