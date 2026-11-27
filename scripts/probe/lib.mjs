@@ -44,8 +44,12 @@ const mask = (s) =>
     .join(' ');
 
 /** Deep-copy with secrets replaced and personal fields masked. */
+// Account identifiers: not secrets, but they identify Maris's accounts in a public repo.
+const ID_KEYS = new Set(['mainUid', 'uid', 'ip', 'integration']);
+
 export function redact(value) {
   const walk = (v, key) => {
+    if (key && ID_KEYS.has(key) && v !== '' && v !== null && v !== undefined) return '<REDACTED>';
     if (typeof v === 'string') {
       let out = v;
       for (const s of secrets) out = out.split(s).join('<REDACTED>');

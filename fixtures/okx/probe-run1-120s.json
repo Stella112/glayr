@@ -16,7 +16,7 @@
         "level": "Lv1",
         "levelTmp": "",
         "liquidationGear": "-1",
-        "mainUid": "159350084599980032",
+        "mainUid": "<REDACTED>",
         "mgnIsoMode": "auto_transfers_ccy",
         "opAuth": "0",
         "perm": "read_only,trade",
@@ -34,7 +34,7 @@
         "stgyType": "0",
         "traderInsts": [],
         "type": "0",
-        "uid": "159350084599980032"
+        "uid": "<REDACTED>"
       }
     ],
     "msg": ""
