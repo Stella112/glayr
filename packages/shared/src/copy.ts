@@ -115,4 +115,28 @@ export const copy = {
   releaseDone: (mock: boolean): Lines => withMock(['RELEASED', 'Receipt sent to Telegram'], mock),
 
   sosSent: (): Lines => ['SOS SENT', 'Trusted contact alerted'],
+
+  sosNoContact: (): Lines => ['NO TRUSTED CONTACT', 'Set one with /contact'],
+
+  /** Guard + Truth on one card: the claim and Glayr's finding in a single glance. */
+  guardWithTruth: (brand: string | undefined, finding: string, mock: boolean): Lines => [
+    `⚠ Fake ${clip(brand ?? 'support', 14)} support`,
+    clip(finding, MAX_CHARS),
+    'Tap: block · Hold: SOS',
+    ...(mock ? [MOCK_TAG] : []),
+  ],
+
+  truthUnknown: (): Lines => ['Glayr could not check', 'Check in the exchange app'],
+
+  markedScam: (): Lines => ['MARKED AS SCAM', 'Block them in Telegram', 'Evidence saved'],
+
+  /** Release order card: order line first, then the payment state (≤ 3 lines). */
+  releaseCard: (amountMinor: number, secondsLeft: number, state: Lines): Lines => [
+    `Order ${formatNaira(amountMinor)} · ${formatCountdown(secondsLeft)} left`,
+    ...state.slice(0, MAX_LINES - 1),
+  ],
+
+  releaseWaiting: (): Lines => ['Waiting for payment', 'Tap: check · Hold: release'],
+
+  releaseRefused: (verdict: string): Lines => ['NOT RELEASED', clip(verdict, MAX_CHARS)],
 } as const;

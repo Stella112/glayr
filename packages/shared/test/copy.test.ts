@@ -41,6 +41,14 @@ const screens: Record<string, readonly string[]> = {
   releaseReusedRef: copy.releaseReusedRef(),
   releaseDone: copy.releaseDone(true),
   sosSent: copy.sosSent(),
+  sosNoContact: copy.sosNoContact(),
+  guardWithTruth: copy.guardWithTruth('Telegram Wallet', 'Glayr found no pending withdrawal', true),
+  truthUnknown: copy.truthUnknown(),
+  markedScam: copy.markedScam(),
+  releaseCardMismatch: copy.releaseCard(99_999_999_99, 3599, copy.releaseNameMismatch()),
+  releaseCardPaidMock: copy.releaseCard(25_000_000, 252, copy.releasePaid(true)),
+  releaseCardWaiting: copy.releaseCard(25_000_000, 900, copy.releaseWaiting()),
+  releaseRefused: copy.releaseRefused('PAID_NAME_MISMATCH and some extra words'),
 };
 
 describe('glasses copy fits the G2 display', () => {
