@@ -1,0 +1,133 @@
+/**
+ * HTTP + WebSocket surface.
+ * VERIFIED: node_modules/@fastify/websocket (11.3.7) README + types/index.d.ts — register plugin, route option
+ *   `{ websocket: true }`, handler (socket: WebSocket, request), `injectWS` for tests.
+ * VERIFIED: fastify addContentTypeParser with parseAs 'buffer' (node_modules/fastify/types/content-type-parser.d.ts).
+ */
+import Fastify, { type FastifyInstance } from 'fastify';
+import websocket from '@fastify/websocket';
+import { parseGlassesMessage, type ServerToGlasses } from '@glayr/shared';
+import type { WebSocket } from 'ws';
+import { verifyLegacySignature, verifyPaystackSignature } from './engines/paystackSig.ts';
+import type { GlayrRuntime } from './runtime.ts';
+import { parseChargeSuccess } from './paystackWebhook.ts';
+import { devPanelHtml } from './devPanel.ts';
+
+export interface AppOptions {
+  runtime: GlayrRuntime;
+  sockets: Map<string, WebSocket>;
+  paystackSecretKey?: string;
+  paystackSigningSecret?: string;
+  dev: boolean;
+  devActions?: {
+    placeDemoOrders?: () => Promise<string>;
+  };
+  now?: () => number;
+}
+
+/** Sends a message to one glasses session if it is connected. */
+export function makeGlassesSender(sockets: Map<string, WebSocket>) {
+  return (sessionId: string, msg: ServerToGlasses): void => {
+    const ws = sockets.get(sessionId);
+    if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg));
+  };
+}
+
+export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
+  const app = Fastify({ logger: false, bodyLimit: 256 * 1024 });
+  const now = o.now ?? Date.now;
+  await app.register(websocket);
+
+  // Raw body for webhook signature checks (must hash the exact bytes Paystack sent).
+  app.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_req, body, done) =>
+    done(null, body),
+  );
+
+  app.get('/health', async () => ({ ok: true }));
+
+  app.register(async (scope) => {
+    scope.get('/ws', { websocket: true }, (socket) => {
+      let sessionId: string | undefined;
+      socket.on('message', (raw: Buffer) => {
+        const msg = parseGlassesMessage(raw.toString('utf8'));
+        if (!msg) return;
+        if (msg.type === 'hello') {
+          if (sessionId) o.sockets.delete(sessionId);
+          sessionId = o.runtime.hello(msg.sessionId, (id) => o.sockets.set(id, socket));
+          return;
+        }
+        if (!sessionId) return;
+        if (msg.type === 'presence') void o.runtime.presence(sessionId, msg.isWearing, msg.source);
+        else if (msg.type === 'input') void o.runtime.input(sessionId, msg.action);
+      });
+      socket.on('close', () => {
+        if (sessionId) {
+          o.sockets.delete(sessionId);
+          o.runtime.disconnected(sessionId);
+        }
+      });
+    });
+  });
+
+  app.post('/webhooks/paystack', async (req, reply) => {
+    const raw = req.body as Buffer;
+    if (!Buffer.isBuffer(raw)) return reply.code(400).send({ error: 'expected JSON body' });
+    const newHeader = req.headers['paystack-signature'];
+    const legacyHeader = req.headers['x-paystack-signature'];
+    const okNew =
+      o.paystackSigningSecret && typeof newHeader === 'string'
+        ? verifyPaystackSignature(raw, newHeader, o.paystackSigningSecret, Math.floor(now() / 1000))
+        : false;
+    const okLegacy =
+      o.paystackSecretKey && typeof legacyHeader === 'string'
+        ? verifyLegacySignature(raw, legacyHeader, o.paystackSecretKey)
+        : false;
+    if (!okNew && !okLegacy) return reply.code(401).send({ error: 'bad signature' });
+    const credit = parseChargeSuccess(raw);
+    if (!credit) return reply.code(200).send({ ignored: true });
+    const r = o.runtime.ingestCredit(credit);
+    return reply.code(200).send({ stored: r.stored, verdict: r.result?.verdict ?? null });
+  });
+
+  if (o.dev) {
+    app.get('/dev', async (_req, reply) => reply.type('text/html').send(devPanelHtml()));
+    app.get('/dev/state', async () => ({
+      sim: o.runtime.sim,
+      screen: o.runtime.currentScreen(),
+      owner: Boolean(o.runtime.owner()),
+    }));
+    app.post('/dev/state', async (req) => {
+      const b = JSON.parse((req.body as Buffer).toString('utf8') || '{}') as Record<
+        string,
+        unknown
+      >;
+      if (b.wearing === null || typeof b.wearing === 'boolean') o.runtime.sim.wearing = b.wearing;
+      if (b.speaker === 'self' || b.speaker === 'other' || b.speaker === 'unknown')
+        o.runtime.sim.speaker = b.speaker;
+      if (
+        b.longPressSource === 'ring' ||
+        b.longPressSource === 'temple' ||
+        b.longPressSource === 'unknown'
+      ) {
+        o.runtime.sim.longPressSource = b.longPressSource;
+      }
+      return { sim: o.runtime.sim };
+    });
+    app.post('/dev/okx/demo-orders', async () => ({
+      result: (await o.devActions?.placeDemoOrders?.()) ?? 'not available',
+    }));
+    app.post('/dev/p2p/order', async (req) => {
+      const b = JSON.parse((req.body as Buffer).toString('utf8') || '{}') as {
+        amount?: number;
+        buyer?: string;
+      };
+      const ord = o.runtime.openP2POrder(
+        Number(b.amount) || 250_000,
+        String(b.buyer || 'Ada Okafor'),
+      );
+      return { order: ord.externalId, mock: true };
+    });
+  }
+
+  return app;
+}

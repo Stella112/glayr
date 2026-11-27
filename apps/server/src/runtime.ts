@@ -130,7 +130,7 @@ export class GlayrRuntime {
   // ── sessions and pairing ───────────────────────────────────────────────────────────────────────────────
 
   /** Glasses connected. Returns the session id (new or restored) and pushes the right screen. */
-  hello(requested?: string): string {
+  hello(requested?: string, bind?: (sessionId: string) => void): string {
     const now = this.d.now();
     let s = requested ? this.sessions.get(requested) : undefined;
     if (!s && requested) {
@@ -150,6 +150,7 @@ export class GlayrRuntime {
       this.sessions.set(s.id, s);
       this.d.db.prepare('INSERT INTO sessions (glasses_session_id) VALUES (?)').run(s.id);
     }
+    bind?.(s.id); // let the transport register the socket before anything is sent
     this.connected.add(s.id);
     this.d.sendToGlasses(s.id, { type: 'session', sessionId: s.id, paired: Boolean(s.tgUserId) });
     if (!s.tgUserId) {

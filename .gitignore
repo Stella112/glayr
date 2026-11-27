@@ -15,3 +15,5 @@ coverage/
 contracts/out/
 contracts/cache/
 contracts/broadcast/
+*.sqlite-wal
+*.sqlite-shm
