@@ -39,10 +39,16 @@ const signedPct = (pct: number): string => {
 };
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** ₦ with thousands separators from kobo. */
+/** "Order NGN 250,000 · 4:12 left"; very large amounts drop " left" to stay within one line. */
+function orderLine(amountMinor: number, secondsLeft: number): string {
+  const base = `Order ${formatNaira(amountMinor)} · ${formatCountdown(secondsLeft)}`;
+  return clip(lineLength(`${base} left`) <= MAX_CHARS ? `${base} left` : base, MAX_CHARS);
+}
+
+/** NGN (₦ is not in the glasses font) with thousands separators from kobo. */
 export function formatNaira(amountMinor: number): string {
   const naira = Math.floor(amountMinor / 100);
-  return `₦${naira.toLocaleString('en-US')}`;
+  return `NGN ${naira.toLocaleString('en-US')}`;
 }
 
 /** m:ss countdown. */
@@ -88,7 +94,7 @@ export const copy = {
   ],
 
   guardAlert: (brand: string | undefined, headline: string): Lines => [
-    `⚠ Fake ${clip(brand ?? 'support', 14)} support`,
+    `! Fake ${clip(brand ?? 'support', 14)} support`,
     clip(headline, MAX_CHARS),
     'Tap: block · Hold: SOS',
   ],
@@ -102,7 +108,7 @@ export const copy = {
     withMock(['Claim false · Scam', 'Glayr checked your exchange'], mock),
 
   releaseOrder: (amountMinor: number, secondsLeft: number): Lines => [
-    `Order ${formatNaira(amountMinor)} · ${formatCountdown(secondsLeft)} left`,
+    orderLine(amountMinor, secondsLeft),
   ],
 
   releasePaid: (nameIsMock: boolean): Lines =>
@@ -124,7 +130,7 @@ export const copy = {
 
   /** Guard + Truth on one card: the claim and Glayr's finding in a single glance. */
   guardWithTruth: (brand: string | undefined, finding: string, mock: boolean): Lines => [
-    `⚠ Fake ${clip(brand ?? 'support', 14)} support`,
+    `! Fake ${clip(brand ?? 'support', 14)} support`,
     clip(finding, MAX_CHARS),
     'Tap: block · Hold: SOS',
     ...(mock ? [MOCK_TAG] : []),
@@ -136,7 +142,7 @@ export const copy = {
 
   /** Release order card: order line first, then the payment state (≤ 3 lines). */
   releaseCard: (amountMinor: number, secondsLeft: number, state: Lines): Lines => [
-    `Order ${formatNaira(amountMinor)} · ${formatCountdown(secondsLeft)} left`,
+    orderLine(amountMinor, secondsLeft),
     ...state.slice(0, MAX_LINES - 1),
   ],
 

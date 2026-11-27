@@ -177,7 +177,7 @@ describe('demo step 3 — Guard + Truth', () => {
     const reply = await rt.handleForward(OWNER, DEMO);
     expect(lastScreen()).toMatchObject({
       screen: 'ALERT',
-      lines: ['⚠ Fake Bybit support', 'No withdrawal pending', 'Tap: block · Hold: SOS', 'MOCK'],
+      lines: ['! Fake Bybit support', 'No withdrawal pending', 'Tap: block · Hold: SOS', 'MOCK'],
       mock: true,
     });
     expect(reply).toMatch(/HIGH risk/);
@@ -245,7 +245,7 @@ describe('demo step 4 — Release', () => {
     const id = pairedSession();
     rt.openP2POrder(250_000, 'Ada Okafor');
     expect(lastScreen()!.lines).toEqual([
-      'Order ₦250,000 · 15:00 left',
+      'Order NGN 250,000 · 15:00 left',
       'Waiting for payment',
       'Tap: check · Hold: release',
     ]);

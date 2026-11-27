@@ -68,11 +68,11 @@ describe('copy content', () => {
     expect(copy.tradeAway(2)[0]).toBe('AWAY · 2 orders cancelled');
     expect(copy.tradeAway(1)[0]).toBe('AWAY · 1 order cancelled');
     expect(copy.guardAlert('Bybit', 'Staff never DM first')).toEqual([
-      '⚠ Fake Bybit support',
+      '! Fake Bybit support',
       'Staff never DM first',
       'Tap: block · Hold: SOS',
     ]);
-    expect(copy.releaseOrder(250_000_00, 252)[0]).toBe('Order ₦250,000 · 4:12 left');
+    expect(copy.releaseOrder(250_000_00, 252)[0]).toBe('Order NGN 250,000 · 4:12 left');
     expect(copy.releasePaid(false)[0]).toBe('PAID · name matches');
     expect(copy.releaseNoMoney()[0]).toBe("NO MONEY · don't release");
   });
@@ -105,8 +105,8 @@ describe('price change sign', () => {
 
 describe('helpers', () => {
   it('formats naira and countdowns', () => {
-    expect(formatNaira(25_000_000)).toBe('₦250,000');
-    expect(formatNaira(99)).toBe('₦0');
+    expect(formatNaira(25_000_000)).toBe('NGN 250,000');
+    expect(formatNaira(99)).toBe('NGN 0');
     expect(formatCountdown(252)).toBe('4:12');
     expect(formatCountdown(-5)).toBe('0:00');
   });
