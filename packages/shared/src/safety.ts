@@ -175,3 +175,15 @@ export function assertSafeBoot(
 
   return { endpoints, bscRpcUrl };
 }
+
+/**
+ * A 32-byte secret given as 64 hex characters (MASTER_KEY for AES-256-GCM, RECEIPT_HMAC_KEY for HMAC-SHA256).
+ * Refuses empty, wrong-length, non-hex and all-zero values. The error names the variable, never the value.
+ */
+export function parseHexKey32(name: string, value: string | undefined): Uint8Array {
+  if (!value || !/^[0-9a-fA-F]{64}$/.test(value) || /^0+$/.test(value)) {
+    throw new SafetyError(`${name} must be 64 hex characters (32 random bytes)`);
+  }
+  // Shared with the browser build (glasses app), so no Node Buffer here.
+  return Uint8Array.from(value.match(/../g) ?? [], (h) => parseInt(h, 16));
+}

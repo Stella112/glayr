@@ -8,6 +8,7 @@ import {
   assertOkxDemoHeaders,
   assertPaystackTestKey,
   assertSafeBoot,
+  parseHexKey32,
 } from '../src/safety.ts';
 
 describe('assertAllowedUrl', () => {
@@ -144,6 +145,34 @@ describe('assertSafeBoot', () => {
       assertSafeBoot({ PAYSTACK_TEST_SECRET_KEY: 'sk_live_SUPERSECRET' });
     } catch (e) {
       expect(String(e)).not.toContain('SUPERSECRET');
+    }
+  });
+});
+
+describe('parseHexKey32', () => {
+  const good = 'a'.repeat(64);
+  it('accepts 32-byte hex and returns 32 bytes', () => {
+    expect(parseHexKey32('MASTER_KEY', good)).toHaveLength(32);
+    expect(parseHexKey32('MASTER_KEY', good.toUpperCase())).toHaveLength(32);
+  });
+  it.each([
+    ['empty', ''],
+    ['missing', undefined],
+    ['too short', 'a'.repeat(62)],
+    ['too long', 'a'.repeat(66)],
+    ['not hex', 'g'.repeat(64)],
+    ['0x prefix', `0x${good}`],
+    ['all zero', '0'.repeat(64)],
+  ])('refuses %s', (_n, v) => {
+    expect(() => parseHexKey32('MASTER_KEY', v)).toThrow(SafetyError);
+  });
+  it('never puts the value in the error', () => {
+    const v = 'f'.repeat(63);
+    try {
+      parseHexKey32('RECEIPT_HMAC_KEY', v);
+    } catch (e) {
+      expect((e as Error).message).toContain('RECEIPT_HMAC_KEY');
+      expect((e as Error).message).not.toContain(v);
     }
   });
 });
