@@ -74,3 +74,19 @@ early as possible. Binance stays an adapter interface with tests; its live wirin
 | 12  | Paystack test-card flow: verify endpoints in docs, then `transaction/initialize` + test card + webhook                  | `packages/adapters/src/paystack.ts`                                    | webhook replay from captured fixture                  |
 
 Gate 1: demo steps 2–4 (Trade, Guard + Truth, Release) run end to end in the simulator; `pnpm test` green.
+
+### Phase 1 evidence (live, simulator + OKX demo)
+
+**P0-1 Trade — DoD met (2026-11-27, `scripts/demo/step2-trade.sh`, screenshots in `docs/screens/trade-*.png`):**
+
+| Time (UTC) | Action                                                                                  | OKX demo open orders (queried directly, `scripts/probe/okx-pending.mjs`) |
+| ---------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 17:29:42   | 2 demo orders placed, armed                                                             | 2                                                                        |
+| 17:29:52   | glasses OFF (SIMULATED SIGNAL) → glasses show `AWAY · 2 orders cancelled`               | **0**                                                                    |
+| —          | glasses ON → away report `Back · BTC … / 2 orders cancelled / No open positions · safe` | —                                                                        |
+| 17:31:05   | 2 new orders, armed (window 60 s); last heartbeat                                       | 2                                                                        |
+| 17:31:12   | server process hard-killed                                                              | 2 (17:31:25 … 17:31:59)                                                  |
+| 17:32:10   | —                                                                                       | **0** — OKX cancelled on its own ~60 s after the last heartbeat          |
+
+Bug found on the way: Node's `--env-file` cut the OKX passphrase at a `#` (auth error 50105). Fixed with one shared
+`.env` parser (`packages/shared/src/env.ts`).
