@@ -46,8 +46,11 @@ Gate 0: results table (works / doesn't / changed plan) → wait for Maris to con
 
 ### Still open before Phase 1
 
-- [ ] OKX demo key with Read + Trade in `.env` → re-run `node scripts/probe/okx.mjs` (cancel-all-after range and
+- [x] OKX demo key with Read + Trade in `.env` (perm `read_only,trade`, no withdraw — verified 2026-11-27).
+- [ ] OKX demo account has no funds (`totalEq: 0`; orders fail `51008` insufficient USDT) → Maris adds demo
+      funds in OKX Demo Trading → re-run `node scripts/probe/okx.mjs` (cancel-all-after range and
       the dead-man's-switch test).
-- [ ] Optional: fund the Binance demo futures wallet → re-run `node scripts/probe/binance.mjs` (limit-order half).
+- [x] Binance limit-order half skipped (Maris, 2026-11-27): Binance is the secondary adapter; the algo-cancel
+      question is already answered.
 - [ ] Forward test: Maris forwards one message to the bot → re-run `node scripts/probe/telegram.mjs` to capture
       a real `forward_origin`.
