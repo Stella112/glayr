@@ -90,6 +90,17 @@ describe('pairing', () => {
     expect(rt.pair(OWNER, code).ok).toBe(false);
   });
 
+  it('an expired code is replaced on the glasses by the tick', async () => {
+    rt.hello();
+    const first = lastScreen()!.lines[1];
+    clock += 11 * 60_000;
+    await rt.tick();
+    const second = lastScreen()!;
+    expect(second.screen).toBe('PAIR');
+    expect(rt.pair(OWNER, second.lines[1]!.replace(/\D/g, '')).ok).toBe(true);
+    expect(first).toBeDefined();
+  });
+
   it('a second Telegram account cannot take over paired glasses', () => {
     pairedSession();
     rt.hello();

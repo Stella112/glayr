@@ -154,25 +154,30 @@ export class GlayrRuntime {
     this.connected.add(s.id);
     this.d.sendToGlasses(s.id, { type: 'session', sessionId: s.id, paired: Boolean(s.tgUserId) });
     if (!s.tgUserId) {
-      if (!s.pairCode || (s.pairCodeExpiresAt ?? 0) < now) {
-        s.pairCode = String(randomInt(0, 1_000_000)).padStart(6, '0');
-        s.pairCodeExpiresAt = now + PAIR_CODE_TTL_MS;
-        this.d.db
-          .prepare(
-            'UPDATE sessions SET pair_code = ?, pair_code_expires_at = ? WHERE glasses_session_id = ?',
-          )
-          .run(s.pairCode, s.pairCodeExpiresAt, s.id);
-      }
-      this.d.sendToGlasses(s.id, {
-        type: 'screen',
-        screen: 'PAIR',
-        lines: copy.pair(s.pairCode),
-        mock: false,
-      });
+      this.showPairCode(s, now);
     } else {
       this.d.sendToGlasses(s.id, { type: 'screen', ...this.screen });
     }
     return s.id;
+  }
+
+  /** Show the pairing code, issuing a fresh one if there is none or it expired. */
+  private showPairCode(s: Session, now: number): void {
+    if (!s.pairCode || (s.pairCodeExpiresAt ?? 0) < now) {
+      s.pairCode = String(randomInt(0, 1_000_000)).padStart(6, '0');
+      s.pairCodeExpiresAt = now + PAIR_CODE_TTL_MS;
+      this.d.db
+        .prepare(
+          'UPDATE sessions SET pair_code = ?, pair_code_expires_at = ? WHERE glasses_session_id = ?',
+        )
+        .run(s.pairCode, s.pairCodeExpiresAt, s.id);
+    }
+    this.d.sendToGlasses(s.id, {
+      type: 'screen',
+      screen: 'PAIR',
+      lines: copy.pair(s.pairCode),
+      mock: false,
+    });
   }
 
   disconnected(sessionId: string): void {
@@ -281,6 +286,12 @@ export class GlayrRuntime {
   }
 
   tick(): Promise<void> {
+    const now = this.d.now();
+    // Unpaired glasses sitting on the PAIR screen get a fresh code when theirs expires.
+    for (const id of this.connected) {
+      const s = this.sessions.get(id);
+      if (s && !s.tgUserId && (s.pairCodeExpiresAt ?? 0) < now) this.showPairCode(s, now);
+    }
     if (this.order && !this.order.released && this.screen.screen === 'ORDER') this.showOrder();
     return this.d.trade.tick(this.d.now());
   }
