@@ -72,7 +72,15 @@ export async function saveFixture(rel, data) {
 /** fetch() that refuses non-allowlisted hosts and never logs URLs containing secrets. */
 export async function safeFetch(url, init, service) {
   assertAllowedUrl(url, service);
-  const res = await fetch(url, init);
+  let res;
+  try {
+    res = await fetch(url, init);
+  } catch (e) {
+    // One retry on a dropped connection (seen once: ECONNRESET from openapi.okx.com).
+    console.log(`  network error (${e.cause?.code ?? e.message}), retrying once`);
+    await wait(1500);
+    res = await fetch(url, init);
+  }
   const text = await res.text();
   let body;
   try {

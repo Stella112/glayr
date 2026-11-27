@@ -139,11 +139,14 @@ show('cancel-order', {
 
 // 5. cancel-all-after: probe accepted timeOut values (0 always disables).
 fixtures.cancelAllAfter = {};
-for (const t of ['5', '10', '60', '120', '121', '0']) {
+// Spaced out: back-to-back calls returned 50011 "Too Many Requests" in the first run.
+for (const t of ['5', '9', '10', '30', '60', '120', '121', '0']) {
+  await wait(3000);
   const r = await okx('POST', '/api/v5/trade/cancel-all-after', { timeOut: t });
   fixtures.cancelAllAfter[`timeOut_${t}`] = r;
   show(`cancel-all-after timeOut=${t}`, { code: r.code, msg: r.msg, data: r.data });
 }
+await wait(3000);
 
 // 6. Dead-man's switch: arm with the smallest accepted value, stop heartbeating, watch.
 const accepted = Object.entries(fixtures.cancelAllAfter)

@@ -1,0 +1,401 @@
+{
+  "accountConfig": {
+    "code": "0",
+    "data": [
+      {
+        "acctLv": "1",
+        "acctStpMode": "cancel_maker",
+        "autoLoan": false,
+        "ctIsoMode": "automatic",
+        "enableSpotBorrow": false,
+        "feeType": "0",
+        "greeksType": "PA",
+        "ip": "",
+        "kycLv": "2",
+        "label": "GLAYR",
+        "level": "Lv1",
+        "levelTmp": "",
+        "liquidationGear": "-1",
+        "mainUid": "159350084599980032",
+        "mgnIsoMode": "auto_transfers_ccy",
+        "opAuth": "0",
+        "perm": "read_only,trade",
+        "posMode": "net_mode",
+        "roleType": "0",
+        "settleCcy": "USDC",
+        "settleCcyList": [
+          "USDC",
+          "USDG"
+        ],
+        "spotBorrowAutoRepay": false,
+        "spotOffsetType": "",
+        "spotRoleType": "0",
+        "spotTraderInsts": [],
+        "stgyType": "0",
+        "traderInsts": [],
+        "type": "0",
+        "uid": "159350084599980032"
+      }
+    ],
+    "msg": ""
+  },
+  "balance": {
+    "code": "0",
+    "data": [
+      {
+        "adjEq": "",
+        "availEq": "",
+        "borrowFroz": "",
+        "delta": "",
+        "deltaLever": "",
+        "deltaNeutralStatus": "",
+        "details": [
+          {
+            "accAvgPx": "",
+            "autoLendAmt": "0",
+            "autoLendMtAmt": "0",
+            "autoLendStatus": "unsupported",
+            "autoStakingStatus": "unsupported",
+            "availBal": "5000",
+            "availEq": "",
+            "borrowFroz": "",
+            "cashBal": "5000",
+            "ccy": "USDT",
+            "clSpotInUseAmt": "",
+            "colBorrAutoConversion": "0",
+            "colRes": "0",
+            "collateralEnabled": false,
+            "collateralRestrict": false,
+            "crossLiab": "",
+            "disEq": "0",
+            "eq": "5000",
+            "eqUsd": "4995.4",
+            "fixedBal": "0",
+            "frozenBal": "0",
+            "frpType": "0",
+            "imr": "",
+            "interest": "",
+            "isoEq": "0",
+            "isoLiab": "",
+            "isoUpl": "",
+            "liab": "",
+            "maxLoan": "",
+            "maxSpotInUse": "",
+            "mgnRatio": "",
+            "mmr": "",
+            "notionalLever": "",
+            "openAvgPx": "",
+            "ordFrozen": "0",
+            "rewardBal": "",
+            "smtSyncEq": "0",
+            "spotBal": "",
+            "spotCopyTradingEq": "0",
+            "spotInUseAmt": "",
+            "spotIsoBal": "0",
+            "spotUpl": "",
+            "spotUplRatio": "",
+            "stgyEq": "0",
+            "totalPnl": "",
+            "totalPnlRatio": "",
+            "twap": "0",
+            "uTime": "1795796063748",
+            "upl": "",
+            "uplLiab": ""
+          }
+        ],
+        "imr": "",
+        "isoEq": "",
+        "mgnRatio": "",
+        "mmr": "",
+        "notionalUsd": "",
+        "notionalUsdForBorrow": "",
+        "notionalUsdForFutures": "",
+        "notionalUsdForOption": "",
+        "notionalUsdForSwap": "",
+        "ordFroz": "",
+        "totalEq": "74957.61",
+        "uTime": "1795796076918",
+        "upl": ""
+      }
+    ],
+    "msg": ""
+  },
+  "instrument": {
+    "code": "0",
+    "data": [
+      {
+        "alias": "",
+        "auctionEndTime": "",
+        "baseCcy": "BTC",
+        "category": "1",
+        "contTdSwTime": "",
+        "ctMult": "",
+        "ctType": "",
+        "ctVal": "",
+        "ctValCcy": "",
+        "expTime": "",
+        "floatPxLmtPct": "0.005",
+        "freq": "",
+        "futureSettlement": false,
+        "groupId": "12",
+        "initPxLmtPct": "",
+        "instCategory": "1",
+        "instFamily": "",
+        "instId": "BTC-USDT",
+        "instIdCode": 3,
+        "instType": "SPOT",
+        "lever": "10",
+        "listTime": "1611907686000",
+        "longPosRemainingQuota": "",
+        "lotSz": "0.00000001",
+        "maxIcebergSz": "9999999999.0000000000000000",
+        "maxLmtAmt": "20000000",
+        "maxLmtSz": "9999999999",
+        "maxMktAmt": "1000000",
+        "maxMktSz": "1000000",
+        "maxPlatOICoinLmt": "",
+        "maxPlatOILmt": "",
+        "maxPxLmtPct": "0.01",
+        "maxStopSz": "1000000",
+        "maxTriggerSz": "9999999999.0000000000000000",
+        "maxTwapSz": "9999999999.0000000000000000",
+        "method": "",
+        "minSz": "0.00001",
+        "openType": "fix_price",
+        "optType": "",
+        "posLmtAmt": "",
+        "posLmtPct": "",
+        "preMktSwTime": "",
+        "quoteCcy": "USDT",
+        "rpiMinLevel": "3",
+        "rpiMinPxBand": "20",
+        "ruleType": "normal",
+        "seriesId": "",
+        "settleCcy": "",
+        "shortPosRemainingQuota": "",
+        "state": "live",
+        "stk": "",
+        "tickSz": "0.1",
+        "tradeQuoteCcyList": [
+          "USDT"
+        ],
+        "uly": "",
+        "upcChg": []
+      }
+    ],
+    "msg": ""
+  },
+  "ticker": {
+    "code": "0",
+    "data": [
+      {
+        "instType": "SPOT",
+        "instId": "BTC-USDT",
+        "last": "60066.7",
+        "lastSz": "0.000346",
+        "askPx": "60066.7",
+        "askSz": "0.238654",
+        "bidPx": "60064.9",
+        "bidSz": "0.11678797",
+        "open24h": "60575.6",
+        "high24h": "62234.3",
+        "low24h": "58787.9",
+        "volCcy24h": "526089637.542719526",
+        "vol24h": "8618.9244028",
+        "ts": "1795796077236",
+        "sodUtc0": "60574.5",
+        "sodUtc8": "60118.9"
+      }
+    ],
+    "msg": ""
+  },
+  "placeOrder1": {
+    "code": "0",
+    "data": [
+      {
+        "clOrdId": "",
+        "ordId": "4137049339607986177",
+        "sCode": "0",
+        "sMsg": "Order placed",
+        "subCode": "",
+        "tag": "",
+        "ts": "1795796078152"
+      }
+    ],
+    "inTime": "1795796078151352",
+    "msg": "",
+    "outTime": "1795796078153659"
+  },
+  "placeOrder2": {
+    "code": "0",
+    "data": [
+      {
+        "clOrdId": "",
+        "ordId": "4137049353465966593",
+        "sCode": "0",
+        "sMsg": "Order placed",
+        "subCode": "",
+        "tag": "",
+        "ts": "1795796078565"
+      }
+    ],
+    "inTime": "1795796078565144",
+    "msg": "",
+    "outTime": "1795796078565936"
+  },
+  "cancelOrder": {
+    "code": "0",
+    "data": [
+      {
+        "clOrdId": "",
+        "ordId": "4137049339607986177",
+        "sCode": "0",
+        "sMsg": "",
+        "ts": "1795796079370"
+      }
+    ],
+    "inTime": "1795796079369324",
+    "msg": "",
+    "outTime": "1795796079371397"
+  },
+  "cancelAllAfter": {
+    "timeOut_5": {
+      "code": "51000",
+      "data": [],
+      "msg": "Parameter timeOut error"
+    },
+    "timeOut_10": {
+      "msg": "Too Many Requests",
+      "code": "50011"
+    },
+    "timeOut_60": {
+      "msg": "Too Many Requests",
+      "code": "50011"
+    },
+    "timeOut_120": {
+      "code": "0",
+      "data": [
+        {
+          "tag": "",
+          "triggerTime": "1795796200994",
+          "ts": "1795796080994"
+        }
+      ],
+      "msg": ""
+    },
+    "timeOut_121": {
+      "msg": "Too Many Requests",
+      "code": "50011"
+    },
+    "timeOut_0": {
+      "msg": "Too Many Requests",
+      "code": "50011"
+    }
+  },
+  "armed": {
+    "code": "0",
+    "data": [
+      {
+        "tag": "",
+        "triggerTime": "1795796202271",
+        "ts": "1795796082271"
+      }
+    ],
+    "msg": ""
+  },
+  "deadMansSwitchTimeline": [
+    {
+      "secondsAfterArm": 0,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 6,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 12,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 18,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 24,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 30,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 36,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 42,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 48,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 54,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 60,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 66,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 72,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 78,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 84,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 90,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 96,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 102,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 108,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 114,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 120,
+      "order2Alive": true
+    },
+    {
+      "secondsAfterArm": 126,
+      "order2Alive": false
+    }
+  ],
+  "_meta": {
+    "host": "https://openapi.okx.com",
+    "instId": "BTC-USDT",
+    "probedAt": "2026-11-27T16:16:49.799Z"
+  }
+}
