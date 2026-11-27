@@ -238,6 +238,8 @@ export class GlayrRuntime {
         lines: copy.tradeAway(st.lastAwayReport?.cancelled ?? 0),
         mock: false,
       };
+    if (armed && !lastEvent)
+      return { screen: 'HOME', lines: copy.tradeArmed(st.exchange), mock: false };
     return { screen: 'HOME', lines: copy.home(armed, st.exchange, lastEvent), mock: false };
   }
 

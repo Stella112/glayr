@@ -93,6 +93,16 @@ describe('copy content', () => {
   });
 });
 
+describe('price change sign', () => {
+  it('never shows -0.0%', () => {
+    const pct = (p: number) =>
+      copy.awayReport({ asset: 'BTC', pricePct: p, cancelled: 0, positionsOpen: 0 })[0];
+    expect(pct(-0.01)).toBe('Back · BTC ±0.0%');
+    expect(pct(0.04)).toBe('Back · BTC ±0.0%');
+    expect(pct(-0.06)).toBe('Back · BTC -0.1%');
+  });
+});
+
 describe('helpers', () => {
   it('formats naira and countdowns', () => {
     expect(formatNaira(25_000_000)).toBe('₦250,000');

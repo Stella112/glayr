@@ -32,7 +32,11 @@ export function clip(s: string, max: number): string {
 const withMock = (lines: string[], mock: boolean): string[] =>
   mock ? [...lines.slice(0, MAX_LINES - 1), MOCK_TAG] : lines;
 
-const signedPct = (pct: number): string => `${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%`;
+/** Rounds first so a tiny move never shows as "-0.0%". */
+const signedPct = (pct: number): string => {
+  const r = Math.round(pct * 10) / 10;
+  return r === 0 ? '±0.0%' : `${r > 0 ? '+' : ''}${r.toFixed(1)}%`;
+};
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** ₦ with thousands separators from kobo. */
