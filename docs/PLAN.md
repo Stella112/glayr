@@ -111,3 +111,11 @@ millisecond the update was handled: `GUARD HIGH [FIRST_CONTACT_STAFF, STAFF_CLAI
 `Fake Bybit support / No withdrawal pending / Tap: block · Hold: SOS / MOCK`. Not yet measured: forward-to-glasses
 latency (needs the message's Telegram `date`); deletion of the original by the sender (the evidence is the bot's own
 copy, stored at forward time, so it does not depend on the original).
+
+**P0-2 Guard → SOS (P1-4 part), live 2026-11-27:** trusted contact set with `/contact` (Maris's second account, which
+had started the bot). Second forward: `21:32:02.233 GUARD HIGH` + `truth CLAIM_FALSE (usesMock)` → glasses alert
+(`guard-truth-alert.png`) → tap `21:32:07 MARKED_SCAM evidence 3` (`guard-marked-scam.png`) → 1.8 s hold
+`21:32:11 sos SENT evidence 3` (`sos-sent.png`). `SENT` is written only after Telegram's `sendMessage` returned
+without error (no catch in `bot.ts` notifier), so Telegram accepted the SOS for the contact.
+Found on the way: a double tap on HOME closes the glasses app (by design, `shutDownPageContainer(1)`); reload the page
+to bring it back.
