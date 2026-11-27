@@ -423,7 +423,14 @@ export class GlayrRuntime {
   /** A message the owner forwarded to the bot. Returns the Telegram reply text. */
   async handleForward(
     tgUserId: number,
-    msg: { text: string; chatId: string; messageId: string; sender?: GuardInput['sender'] },
+    msg: {
+      text: string;
+      chatId: string;
+      messageId: string;
+      sender?: GuardInput['sender'];
+      /** When the forward reached Telegram (Message.date × 1000). */
+      sentAtMs?: number;
+    },
   ): Promise<string> {
     const now = this.d.now();
     const guard = detectScam(
@@ -484,6 +491,17 @@ export class GlayrRuntime {
         : (guard.reasons[0] ?? 'Looks like a scam');
     const mock = Boolean(disproved?.mock);
     this.show({ screen: 'ALERT', lines: copy.guardWithTruth(guard.brand, finding, mock), mock });
+    // DoD "glasses alert within 5 s of the forward". Telegram's `date` has 1 s resolution.
+    audit(
+      this.d.db,
+      'guard',
+      'ALERT_SHOWN',
+      {
+        evidence: evidenceId,
+        ...(msg.sentAtMs !== undefined ? { sinceForwardMs: this.d.now() - msg.sentAtMs } : {}),
+      },
+      this.d.now(),
+    );
 
     const lines = [
       `⚠️ ${guard.risk} risk${guard.brand ? ` · claims to be ${guard.brand}` : ''}`,

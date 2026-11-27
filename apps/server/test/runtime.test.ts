@@ -187,6 +187,15 @@ describe('demo step 3 — Guard + Truth', () => {
     expect(ev.masked_text).not.toContain('Bybit Support');
   });
 
+  it('logs the time from the forward to the glasses alert', async () => {
+    pairedSession();
+    await rt.handleForward(OWNER, { ...DEMO, sentAtMs: clock - 2_000 });
+    const row = db
+      .prepare("SELECT details_json d FROM audit WHERE action = 'ALERT_SHOWN'")
+      .get() as { d: string };
+    expect(JSON.parse(row.d)).toMatchObject({ sinceForwardMs: 2_000 });
+  });
+
   it('benign message → no glasses alert', async () => {
     pairedSession();
     const reply = await rt.handleForward(OWNER, {

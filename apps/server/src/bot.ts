@@ -163,6 +163,8 @@ export function createBot(
       text,
       chatId: String(ctx.chat.id),
       messageId: String(ctx.message.message_id),
+      // VERIFIED: @grammyjs/types message.d.ts — Message.date "Date the message was sent in Unix time".
+      sentAtMs: ctx.message.date * 1000,
       ...(sender ? { sender } : {}),
     });
     await ctx.reply(reply);
