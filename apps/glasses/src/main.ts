@@ -17,10 +17,13 @@ import {
   TextContainerUpgrade,
   OsEventTypeList,
   EventSourceType,
+  AudioInputSource,
 } from '@evenrealities/even_hub_sdk';
 import {
   copy,
+  encodeAudioFrame,
   PRESENCE_INTERVAL_MS,
+  type SpeakerRole,
   type GlassesToServer,
   type InputAction,
   type InputSource,
@@ -87,6 +90,17 @@ bridge.onDeviceStatusChanged((s) => {
 // ── server link ────────────────────────────────────────────────────────────────────────────────────────
 let ws: WebSocket | undefined;
 let retryMs = 1000;
+/** P1-4: the mic is on only while the server asks for it (an SOS word exists and speech-to-text is set up). */
+let micOn = false;
+
+function setMic(on: boolean): void {
+  if (on === micOn) return;
+  micOn = on;
+  // VERIFIED: node_modules/@evenrealities/even_hub_sdk/dist/index.d.ts — audioControl(isOpen, source?)
+  void bridge.audioControl(on, AudioInputSource.Glasses).catch(() => {
+    micOn = false;
+  });
+}
 
 function send(msg: GlassesToServer): void {
   if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
@@ -121,9 +135,12 @@ async function connect(): Promise<void> {
     } else if (msg.type === 'screen') {
       currentScreen = msg.screen;
       render(msg.lines);
+    } else if (msg.type === 'mic') {
+      setMic(msg.on);
     }
   };
   ws.onclose = () => {
+    setMic(false); // never keep listening without the server
     render(copy.offline());
     setTimeout(() => void connect(), retryMs);
     retryMs = Math.min(retryMs * 2, 15_000);
@@ -161,7 +178,17 @@ const ACTIONS: Partial<Record<OsEventTypeList, InputAction>> = {
 };
 
 bridge.onEvenHubEvent((event) => {
-  if (event.audioEvent) return; // no audio in P0
+  if (event.audioEvent) {
+    // VERIFIED (same .d.ts): AudioEvent { audioPcm: Uint8Array; speakerRole: "self" | "other" | "unknown" }.
+    // 16 kHz s16le mono, ~100 ms per frame (fixtures/simulator). Sent as one binary frame, never stored here.
+    const a = event.audioEvent;
+    if (micOn && ws && ws.readyState === WebSocket.OPEN) {
+      const r = String(a.speakerRole);
+      const role: SpeakerRole = r === 'self' || r === 'other' ? r : 'unknown';
+      ws.send(encodeAudioFrame(role, a.audioPcm));
+    }
+    return;
+  }
   const sysType = eventTypeOf(event.sysEvent);
   const textType = eventTypeOf(event.textEvent);
 

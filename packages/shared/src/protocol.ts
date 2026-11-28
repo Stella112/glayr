@@ -35,7 +35,7 @@ const BYTE_ROLE: readonly SpeakerRole[] = ['unknown', 'self', 'other'];
 export const MAX_AUDIO_FRAME_BYTES = 32_000;
 
 /** Binary WebSocket frame: [0x47, speaker role, …16 kHz s16le mono PCM]. */
-export function encodeAudioFrame(role: SpeakerRole, pcm: Uint8Array): Uint8Array {
+export function encodeAudioFrame(role: SpeakerRole, pcm: Uint8Array): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(pcm.length + 2);
   out[0] = AUDIO_MAGIC;
   out[1] = ROLE_BYTE[role];
