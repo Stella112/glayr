@@ -19,7 +19,11 @@ export const NAME_REVIEW_FLOOR = 0.8;
 
 /** Same full name part (≥ 3 letters, e.g. the same surname): could be a relative paying, so a person decides. */
 export function sharesNamePart(a: string, b: string): boolean {
-  const ta = new Set(normalizeName(a).split(' ').filter((t) => t.length >= 3));
+  const ta = new Set(
+    normalizeName(a)
+      .split(' ')
+      .filter((t) => t.length >= 3),
+  );
   return normalizeName(b)
     .split(' ')
     .some((t) => t.length >= 3 && ta.has(t));

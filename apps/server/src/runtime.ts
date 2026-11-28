@@ -158,6 +158,8 @@ export interface RuntimeDeps {
 
 const SHORT_FINDING: Record<string, string> = {
   WITHDRAWAL_PENDING: 'No withdrawal pending',
+  DEPOSIT_FAILED: 'No failed deposit',
+  UNAUTHORISED_POSITION: 'No open positions',
   ACCOUNT_FROZEN: 'Account is not frozen',
   FUNDS_AT_RISK: 'Balances look normal',
 };

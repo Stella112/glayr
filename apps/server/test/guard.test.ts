@@ -278,3 +278,14 @@ describe('official accounts by permanent Telegram id', () => {
     expect(r.codes).not.toContain('OFFICIAL_ID_MISMATCH');
   });
 });
+
+describe('new account claims are recognised', () => {
+  const ctx: GuardContext = { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() };
+  it.each<[string, AccountClaim]>([
+    ['Your deposit failed and is stuck, contact us to release it', 'DEPOSIT_FAILED'],
+    ['We see unauthorized trades on your account', 'UNAUTHORISED_POSITION'],
+    ['Your account has been compromised, act now', 'UNAUTHORISED_POSITION'],
+  ])('%s', (text, claim) => {
+    expect(detectScam({ text, forwardedPrivateDm: true }, ctx).accountClaims).toContain(claim);
+  });
+});

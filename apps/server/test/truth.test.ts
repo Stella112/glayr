@@ -134,3 +134,25 @@ describe('claim status: verified / contradicted / unverified / stale', () => {
     expect(r.claims[0]!.status).toBe('UNVERIFIED');
   });
 });
+
+describe('deposit failed and unauthorised position claims', () => {
+  it('no failed deposit (wallet history, MOCK) and no open positions → CONTRADICTED', async () => {
+    const src = okSource({ positions: async () => ({ open: 0 }) });
+    const r = await checkClaims(['DEPOSIT_FAILED', 'UNAUTHORISED_POSITION'], src, mockWallet, NOW);
+    expect(r.claims.map((c) => [c.claim, c.status, c.mock])).toEqual([
+      ['DEPOSIT_FAILED', 'CONTRADICTED', true],
+      ['UNAUTHORISED_POSITION', 'CONTRADICTED', false],
+    ]);
+  });
+  it('an open position supports the claim → VERIFIED; no positions API → UNVERIFIED', async () => {
+    const r = await checkClaims(
+      ['UNAUTHORISED_POSITION'],
+      okSource({ positions: async () => ({ open: 2 }) }),
+      mockWallet,
+      NOW,
+    );
+    expect(r.claims[0]!.status).toBe('VERIFIED');
+    const n = await checkClaims(['UNAUTHORISED_POSITION'], okSource(), mockWallet, NOW);
+    expect(n.claims[0]!.status).toBe('UNVERIFIED');
+  });
+});

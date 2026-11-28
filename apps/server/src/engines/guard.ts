@@ -43,7 +43,12 @@ export type ReasonCode =
   /** Uses an official account's username, but the Telegram user ID is a different account. */
   | 'OFFICIAL_ID_MISMATCH';
 export type AccountClaim =
-  'WITHDRAWAL_PENDING' | 'ACCOUNT_FROZEN' | 'UNAUTHORISED_LOGIN' | 'FUNDS_AT_RISK';
+  | 'WITHDRAWAL_PENDING'
+  | 'ACCOUNT_FROZEN'
+  | 'UNAUTHORISED_LOGIN'
+  | 'FUNDS_AT_RISK'
+  | 'DEPOSIT_FAILED'
+  | 'UNAUTHORISED_POSITION';
 
 export interface GuardInput {
   text: string;
@@ -84,6 +89,8 @@ const CODE_ORDER: readonly ReasonCode[] = [
 ];
 const CLAIM_ORDER: readonly AccountClaim[] = [
   'WITHDRAWAL_PENDING',
+  'DEPOSIT_FAILED',
+  'UNAUTHORISED_POSITION',
   'ACCOUNT_FROZEN',
   'UNAUTHORISED_LOGIN',
   'FUNDS_AT_RISK',
@@ -243,6 +250,15 @@ const CLAIM_PATTERNS: Readonly<Record<AccountClaim, readonly RegExp[]>> = {
   UNAUTHORISED_LOGIN: [
     /\b(?:unauthori[sz]ed|suspicious|unusual|unknown|unrecognised|unrecognized)\s+(?:login|log-in|log in|sign-in|sign in|access|device)\b/,
     /\b(?:login|log-in|sign-in)\s+(?:attempt\s+)?from\s+(?:a\s+)?(?:new|unknown)\b/,
+  ],
+  DEPOSIT_FAILED: [
+    /\bdeposits?\b[^.!?\n]{0,40}\b(?:failed|rejected|stuck|not (?:credited|received|arrived)|on hold|frozen|reversed)\b/,
+    /\b(?:failed|rejected|stuck|missing)\s+deposits?\b/,
+  ],
+  UNAUTHORISED_POSITION: [
+    /\b(?:unauthori[sz]ed|suspicious|unknown|strange)\s+(?:positions?|trades?|orders?|transactions?)\b/,
+    /\b(?:positions?|trades?)\b[^.!?\n]{0,40}\b(?:you did not|you didn'?t)\s+(?:open|make|place)\b/,
+    /\baccount\b[^.!?\n]{0,30}\b(?:compromised|hacked|breached)\b/,
   ],
   FUNDS_AT_RISK: [
     /\b(?:funds|assets|balance|money|coins|crypto|wallet|savings)\b[^.!?\n]{0,25}\b(?:at risk|in danger|compromised|will be lost|being stolen|exposed|hacked)\b/,
