@@ -24,7 +24,7 @@ const TABLES: Record<string, TableSpec> = {
   receipts: {
     remote: 'glayr_receipts',
     select:
-      'SELECT id, kind, payload_json, signature, created_at FROM receipts WHERE id > ? ORDER BY id LIMIT 200',
+      'SELECT id, kind, payload_json, signature, ed25519_sig, created_at FROM receipts WHERE id > ? ORDER BY id LIMIT 200',
   },
   evidence: {
     remote: 'glayr_evidence',
@@ -56,6 +56,10 @@ export class SupabaseReplicator {
     this.key = o.key;
     this.fetchImpl = o.fetch ?? fetch;
     db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+    // Same migration as ReceiptStore (receipts.ts), in case replication starts first.
+    const cols = db.prepare('PRAGMA table_info(receipts)').all() as Array<{ name: string }>;
+    if (!cols.some((c) => c.name === 'ed25519_sig'))
+      db.exec('ALTER TABLE receipts ADD COLUMN ed25519_sig TEXT');
   }
 
   private cursor(table: string): number {

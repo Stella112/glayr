@@ -18,3 +18,6 @@ contracts/broadcast/
 *.sqlite-wal
 *.sqlite-shm
 !apps/glasses/.env.release
+.next/
+next-env.d.ts
+*.tsbuildinfo

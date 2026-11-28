@@ -6,7 +6,8 @@ create table if not exists public.glayr_receipts (
   id bigint primary key,
   kind text not null,
   payload_json text not null,   -- masked payload that was signed
-  signature text not null,      -- HMAC / Ed25519 signature line
+  signature text not null,      -- HMAC-SHA256 signature
+  ed25519_sig text,             -- Ed25519 signature (public key: GET /receipts/public-key)
   created_at bigint not null    -- ms since epoch
 );
 
