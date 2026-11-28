@@ -14,6 +14,7 @@ import {
   OkxDemoAdapter,
   PaystackTestAdapter,
   BscTestnetReader,
+  DeepgramStream,
   fetchMetaMask,
   fetchScamSniffer,
 } from '@glayr/adapters';
@@ -98,6 +99,17 @@ const runtime = new GlayrRuntime({
   guardCtx: { blocklistDomains: sqliteDomainSet(db), verifiedOfficialUsernames: new Set() },
   receipts,
   publicBaseUrl,
+  // P1-4 voice: Deepgram Nova-3 when a key is set; without it the glasses mic stays off.
+  ...(env.DEEPGRAM_API_KEY
+    ? {
+        stt: (onFinal: (text: string) => void) =>
+          new DeepgramStream({
+            apiKey: env.DEEPGRAM_API_KEY!,
+            onFinal,
+            onError: (m) => console.error('[glayr] speech-to-text:', m),
+          }),
+      }
+    : {}),
 });
 
 const { bot, notifier: botNotifier } = createBot(
@@ -135,6 +147,7 @@ const app = await buildApp({
     masterKey,
     now: Date.now,
     pair: (tg, code) => runtime.pair(tg, code),
+    onCodeWordSet: () => runtime.refreshMic(),
     // Ask OKX demo what the submitted key may do; refuse withdraw, require at least read access.
     checkOkxKey: async (c) => {
       try {

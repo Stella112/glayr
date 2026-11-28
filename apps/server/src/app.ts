@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
-import { parseGlassesMessage, type ServerToGlasses } from '@glayr/shared';
+import { decodeAudioFrame, parseGlassesMessage, type ServerToGlasses } from '@glayr/shared';
 import type { WebSocket } from 'ws';
 import { verifyLegacySignature, verifyPaystackSignature } from './engines/paystackSig.ts';
 import type { GlayrRuntime } from './runtime.ts';
@@ -112,7 +112,15 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   app.register(async (scope) => {
     scope.get('/ws', { websocket: true }, (socket) => {
       let sessionId: string | undefined;
-      socket.on('message', (raw: Buffer) => {
+      socket.on('message', (raw: Buffer, isBinary: boolean) => {
+        if (isBinary) {
+          // P1-4: microphone audio, [0x47, speaker role, PCM]; only from a known session.
+          const frame = decodeAudioFrame(
+            new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength),
+          );
+          if (frame && sessionId) o.runtime.audio(sessionId, frame.role, frame.pcm);
+          return;
+        }
         const msg = parseGlassesMessage(raw.toString('utf8'));
         if (!msg) return;
         if (msg.type === 'hello') {

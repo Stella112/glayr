@@ -22,6 +22,8 @@ export interface MiniAppDeps {
   now: () => number;
   pair: (tgUserId: number, code: string) => { ok: true } | { ok: false; reason: string };
   /** Asks OKX demo which permissions the key has; must refuse withdraw (assertNoWithdrawPermission). */
+  /** P1-4: called after a new SOS code word is saved (switches the glasses mic). */
+  onCodeWordSet?: () => void;
   checkOkxKey: (
     c: OkxCreds,
   ) => Promise<{ ok: true; perms: string[] } | { ok: false; reason: string }>;
@@ -128,6 +130,7 @@ export function registerMiniAppApi(app: FastifyInstance, d: MiniAppDeps): void {
       .prepare('UPDATE users SET code_word_hash = ? WHERE id = ?')
       .run(hashCodeWord(word), userId);
     audit(d.db, `tg:${tg}`, 'CODE_WORD_SET', {}, d.now());
+    d.onCodeWordSet?.();
     return { ok: true };
   });
 }

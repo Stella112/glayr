@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import type { WebSocket } from 'ws';
+import { encodeAudioFrame } from '@glayr/shared';
 import { buildApp, makeGlassesSender } from '../src/app.ts';
 import { openDb } from '../src/db.ts';
 import { TradeEngine } from '../src/engines/trade.ts';
@@ -80,6 +81,22 @@ describe('glasses WebSocket', () => {
     expect(msgs[0]).toMatchObject({ type: 'session', paired: false });
     expect(msgs[1]).toMatchObject({ type: 'screen', screen: 'PAIR' });
     expect((msgs[1]!.lines as string[])[1]).toMatch(/^Code: \d{3} \d{3}$/);
+    ws.terminate();
+  });
+
+  it('binary audio frames reach the runtime only after hello; bad frames are dropped', async () => {
+    const seen: Array<{ role: string; bytes: number }> = [];
+    runtime.audio = (_id, role, pcm) => void seen.push({ role, bytes: pcm.length });
+    const ws = await app.injectWS('/ws');
+    const frame = encodeAudioFrame('self', new Uint8Array(3200));
+    ws.send(frame); // before hello: ignored
+    const hello = new Promise<void>((r) => ws.once('message', () => r()));
+    ws.send(JSON.stringify({ type: 'hello' }));
+    await hello;
+    ws.send(frame);
+    ws.send(new Uint8Array([1, 2, 3, 4])); // not an audio frame
+    await new Promise((r) => setTimeout(r, 50));
+    expect(seen).toEqual([{ role: 'self', bytes: 3200 }]);
     ws.terminate();
   });
 
