@@ -14,9 +14,11 @@ import {
   type Lines,
   type ScreenName,
   type ServerToGlasses,
+  type SpeakerRole,
   type WearSource,
 } from '@glayr/shared';
-import { BybitP2PMockAdapter, fiatToMinor } from '@glayr/adapters';
+import { BybitP2PMockAdapter, fiatToMinor, type SttStream } from '@glayr/adapters';
+import { codeWordSpoken } from './secretBox.ts';
 import {
   audit,
   consumeCredit,
@@ -124,6 +126,8 @@ export interface RuntimeDeps {
   receipts?: ReceiptStore;
   /** Base URL printed in receipt verify links. */
   publicBaseUrl?: string;
+  /** P1-4 voice: opens a speech-to-text stream that reports final transcripts. */
+  stt?: (onFinal: (text: string) => void) => SttStream;
 }
 
 const SHORT_FINDING: Record<string, string> = {
@@ -194,8 +198,78 @@ export class GlayrRuntime {
       this.showPairCode(s, now);
     } else {
       this.d.sendToGlasses(s.id, { type: 'screen', ...this.screen });
+      this.sendMic(s.id);
     }
     return s.id;
+  }
+
+  // ── Voice: spoken SOS code word (P1-4) ───────────────────────────────────────────────────────────────
+
+  private stt: { stream: SttStream; lastAudioAt: number } | undefined;
+  private roles = { self: 0, other: 0, unknown: 0 };
+
+  /** The mic is on only when speech-to-text is configured and the owner has a code word. */
+  micWanted(): boolean {
+    if (!this.d.stt || this.ownerTgId === undefined) return false;
+    const row = this.d.db
+      .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
+      .get(this.ownerTgId) as { h: string | null } | undefined;
+    return Boolean(row?.h);
+  }
+
+  private sendMic(sessionId: string): void {
+    this.d.sendToGlasses(sessionId, { type: 'mic', on: this.micWanted() });
+  }
+
+  /** Call after the code word changes (Mini App) so the glasses switch the mic. */
+  refreshMic(): void {
+    for (const id of this.connected) if (this.sessions.get(id)?.tgUserId) this.sendMic(id);
+  }
+
+  /**
+   * One PCM frame from paired glasses. The SDK's speaker role is used when known; in the simulator it is always
+   * "unknown", so the dev panel's SIMULATED speaker signal stands in. Audio is streamed, never stored.
+   */
+  audio(sessionId: string, role: SpeakerRole, pcm: Uint8Array): void {
+    if (!this.d.stt || !this.sessions.get(sessionId)?.tgUserId) return;
+    const effective = role !== 'unknown' ? role : this.sim.speaker;
+    this.roles[effective]++;
+    if (!this.stt) {
+      this.stt = {
+        stream: this.d.stt((t) => void this.onTranscript(t)),
+        lastAudioAt: this.d.now(),
+      };
+    }
+    this.stt.lastAudioAt = this.d.now();
+    this.stt.stream.send(pcm);
+  }
+
+  /** A final transcript. It is checked for the code word and then dropped: never logged or stored. */
+  async onTranscript(text: string): Promise<void> {
+    const roles = this.roles;
+    this.roles = { self: 0, other: 0, unknown: 0 };
+    if (this.ownerTgId === undefined) return;
+    const row = this.d.db
+      .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
+      .get(this.ownerTgId) as { h: string | null } | undefined;
+    if (!(await codeWordSpoken(text, row?.h))) return;
+    const wearer = roles.self > 0 && roles.self >= roles.other + roles.unknown;
+    const simulated = this.sim.speaker !== 'unknown';
+    if (!wearer) {
+      audit(this.d.db, 'voice', 'CODE_WORD_NOT_WEARER', { roles, simulated }, this.d.now());
+      this.notifyOwner('Your SOS word was heard, but not in your own voice. SOS NOT sent.');
+      return;
+    }
+    audit(this.d.db, 'voice', 'CODE_WORD_SPOKEN', { simulated }, this.d.now());
+    await this.sos();
+  }
+
+  /** Close an idle speech stream (no audio for 15 s). */
+  private sttIdle(now: number): void {
+    if (this.stt && now - this.stt.lastAudioAt > 15_000) {
+      this.stt.stream.close();
+      this.stt = undefined;
+    }
   }
 
   /** Show the pairing code, issuing a fresh one if there is none or it expired. */
@@ -334,6 +408,7 @@ export class GlayrRuntime {
 
   tick(): Promise<void> {
     const now = this.d.now();
+    this.sttIdle(now);
     // Unpaired glasses sitting on the PAIR screen get a fresh code when theirs expires.
     for (const id of this.connected) {
       const s = this.sessions.get(id);

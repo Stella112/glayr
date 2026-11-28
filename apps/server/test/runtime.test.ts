@@ -5,6 +5,7 @@ import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.t
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
 import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS } from '../src/runtime.ts';
 import { ReceiptStore } from '../src/receipts.ts';
+import { hashCodeWord } from '../src/secretBox.ts';
 import type { WatchReport } from '../src/engines/watch.ts';
 
 class FakeExchange implements DeadMansSwitchExchange {
@@ -114,7 +115,10 @@ describe('pairing', () => {
     const id = pairedSession();
     rt.disconnected(id);
     expect(rt.hello(id)).toBe(id);
-    expect(glasses.at(-2)!.msg).toMatchObject({ type: 'session', paired: true });
+    expect(glasses.filter((g) => g.msg.type === 'session').at(-1)!.msg).toMatchObject({
+      type: 'session',
+      paired: true,
+    });
   });
 });
 
@@ -552,5 +556,105 @@ describe('Meet on the glasses (P1-5)', () => {
     rt.meetObserve([{ ...t, from: '0x2222222222222222222222222222222222222222' }], 120n);
     expect(lastScreen()!.lines[1]).toBe('Wrong sender');
     expect(sent.at(-1)!.text).toMatch(/DIFFERENT address/);
+  });
+});
+
+describe('spoken SOS code word (P1-4)', () => {
+  let finals: Array<(t: string) => void>;
+  let frames: number;
+  const pcm = new Uint8Array(3200);
+
+  beforeEach(() => {
+    finals = [];
+    frames = 0;
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      stt: (onFinal) => {
+        finals.push(onFinal);
+        return { send: () => void frames++, close: () => {} };
+      },
+    });
+  });
+
+  const setup = () => {
+    const id = pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    db.prepare('UPDATE users SET code_word_hash = ? WHERE tg_user_id = ?').run(
+      hashCodeWord('blue mango'),
+      OWNER,
+    );
+    return id;
+  };
+  const say = async (id: string, role: 'self' | 'other' | 'unknown', text: string) => {
+    for (let i = 0; i < 5; i++) rt.audio(id, role, pcm);
+    await rt.onTranscript(text);
+  };
+  const sosToContact = () => sent.filter((s) => s.to === CONTACT && /SOS/.test(s.text)).length;
+
+  it('wearer says the word → SOS to the trusted contact', async () => {
+    const id = setup();
+    await say(id, 'self', 'okay blue mango please');
+    expect(frames).toBe(5);
+    expect(sosToContact()).toBe(1);
+    expect(lastScreen()!.screen).toBe('SOS_SENT');
+  });
+
+  it('another voice says the word → no SOS, owner told why', async () => {
+    const id = setup();
+    await say(id, 'other', 'blue mango');
+    expect(sosToContact()).toBe(0);
+    expect(sent.at(-1)!.text).toMatch(/not in your own voice/);
+  });
+
+  it('unknown speaker (simulator) without the SIMULATED toggle → fail closed', async () => {
+    const id = setup();
+    await say(id, 'unknown', 'blue mango');
+    expect(sosToContact()).toBe(0);
+  });
+
+  it('unknown speaker with the SIMULATED speaker = self toggle → SOS', async () => {
+    const id = setup();
+    rt.sim.speaker = 'self';
+    await say(id, 'unknown', 'Blue, mango!');
+    expect(sosToContact()).toBe(1);
+  });
+
+  it('speech without the word does nothing; transcripts are never logged', async () => {
+    const id = setup();
+    await say(id, 'self', 'my private conversation about lunch');
+    expect(sosToContact()).toBe(0);
+    expect(JSON.stringify(db.prepare('SELECT details_json FROM audit').all())).not.toContain(
+      'lunch',
+    );
+  });
+
+  it('mic is switched on for paired glasses only when a code word exists', () => {
+    const id = pairedSession();
+    rt.hello(id);
+    expect(glasses.filter((g) => g.msg.type === 'mic').at(-1)!.msg).toEqual({
+      type: 'mic',
+      on: false,
+    });
+    db.prepare('UPDATE users SET code_word_hash = ? WHERE tg_user_id = ?').run(
+      hashCodeWord('x y z w'),
+      OWNER,
+    );
+    rt.refreshMic();
+    expect(glasses.filter((g) => g.msg.type === 'mic').at(-1)!.msg).toEqual({
+      type: 'mic',
+      on: true,
+    });
   });
 });

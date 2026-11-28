@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkCodeWord, hashCodeWord, open, seal } from '../src/secretBox.ts';
+import { checkCodeWord, codeWordSpoken, hashCodeWord, open, seal } from '../src/secretBox.ts';
 
 const K = new Uint8Array(32).fill(7);
 const K2 = new Uint8Array(32).fill(8);
@@ -54,5 +54,23 @@ describe('code word hash', () => {
   it('rejects empty or malformed stored values', () => {
     expect(checkCodeWord('x', null)).toBe(false);
     expect(checkCodeWord('x', 'plain$x')).toBe(false);
+  });
+});
+
+describe('code word in speech', () => {
+  it('finds the word inside a sentence, ignoring case and punctuation', async () => {
+    const h = hashCodeWord('Blue Mango');
+    expect(h.split('$')[3]).toBe('2');
+    expect(await codeWordSpoken('Okay, so... BLUE mango! Please call me.', h)).toBe(true);
+    expect(await codeWordSpoken('the blue car and a mango', h)).toBe(false);
+    expect(await codeWordSpoken('', h)).toBe(false);
+  });
+  it('still matches hashes saved before the word count existed (tries 1–4 words)', async () => {
+    const old = hashCodeWord('sunflower').split('$').slice(0, 3).join('$');
+    expect(await codeWordSpoken('i really love sunflower seeds', old)).toBe(true);
+    expect(checkCodeWord('Sunflower.', old)).toBe(true);
+  });
+  it('no stored word → never matches', async () => {
+    expect(await codeWordSpoken('anything', null)).toBe(false);
   });
 });
