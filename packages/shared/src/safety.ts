@@ -41,6 +41,8 @@ export const ALLOWED_HOSTS = {
   telegram: ['api.telegram.org'],
   deepgram: ['api.deepgram.com'],
   feeds: ['raw.githubusercontent.com'],
+  // Official Federal Reserve RSS feeds and FOMC calendar page (economic announcements, Watch + Event).
+  econ: ['www.federalreserve.gov'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ServiceName = keyof typeof ALLOWED_HOSTS;

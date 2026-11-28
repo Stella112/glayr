@@ -1,0 +1,33 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<rss version="2.0">
+    <channel>
+        <title>FRB: Speeches</title>
+        <link><![CDATA[https://www.federalreserve.gov/feeds/feeds.htm]]></link>
+        <description><![CDATA[Speeches of Federal Reserve Officials]]></description>
+        <language>en</language>
+        <item>
+            <title>Bowman, Modernizing Banking Supervision: A Shared Agenda for the Americas</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/speech/bowman20261125a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/speech/bowman20261125a.htm]]></guid>            
+            <description><![CDATA[Speech At the ASBA–BCBS–FSI High-Level Meeting for the Americas on Banking Supervision, Bras&iacute;lia, Brazil (via pre-recorded video)]]></description>
+            <category>Speech</category>
+            <pubDate><![CDATA[Wed, 25 Nov 2026 12:25:00 GMT]]></pubDate>    
+        </item>
+        <item>
+            <title>Cook, The U.S. Economy in Global Context</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/speech/cook20261120a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/speech/cook20261120a.htm]]></guid>            
+            <description><![CDATA[Speech At the XXIX Annual Conference of the Central Bank of Chile, Santiago, Chile]]></description>
+            <category>Speech</category>
+            <pubDate><![CDATA[Fri, 20 Nov 2026 17:15:00 GMT]]></pubDate>    
+        </item>
+        <item>
+            <title>Waller, Opening Remarks</title>
+            <link><![CDATA[https://www.federalreserve.gov/newsevents/speech/waller20261120a.htm]]></link>
+            <guid><![CDATA[https://www.federalreserve.gov/newsevents/speech/waller20261120a.htm]]></guid>            
+            <description><![CDATA[Speech At the 2026 College Fed Challenge Finals, Board of Governors of the Federal Reserve System, Washington, D.C. ]]></description>
+            <category>Speech</category>
+            <pubDate><![CDATA[Fri, 20 Nov 2026 13:25:00 GMT]]></pubDate>    
+        </item>
+    </channel>
+</rss>
