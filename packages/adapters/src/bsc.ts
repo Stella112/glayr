@@ -58,6 +58,7 @@ export class BscTestnetReader {
       opts.client ??
       (createPublicClient({
         transport: http(opts.rpcUrl),
+        cacheTime: 0, // Meet polls every 3 s: never reuse a cached block number
       }) as unknown as PublicClient as unknown as ChainClient);
   }
 

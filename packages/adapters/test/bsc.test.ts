@@ -37,7 +37,7 @@ let token: Hex;
 let mintBlock: bigint;
 let payBlock: bigint;
 let strangerBlock: bigint;
-const pub = createPublicClient({ chain: local, transport: http() });
+const pub = createPublicClient({ chain: local, transport: http(), cacheTime: 0 });
 
 beforeAll(async () => {
   if (!run) return;
