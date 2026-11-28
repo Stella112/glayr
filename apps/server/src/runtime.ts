@@ -575,6 +575,36 @@ export class GlayrRuntime {
 
   // ── Guard → Truth ────────────────────────────────────────────────────────────────────────────────────
 
+  /**
+   * A safe reply the user can send the scammer themself (Glayr never sends for the user). Built from the signals
+   * Guard found; never quotes the scam text. Undefined when the last forward looked fine.
+   */
+  safeReplyDraft(): string | undefined {
+    const a = this.lastAlert;
+    if (!a || a.guard.risk === 'LOW') return undefined;
+    const codes = new Set(a.guard.codes);
+    const parts: string[] = [];
+    if (
+      codes.has('STAFF_CLAIM') ||
+      codes.has('FIRST_CONTACT_STAFF') ||
+      codes.has('OFFICIAL_ID_MISMATCH')
+    ) {
+      parts.push(
+        `I don't handle account issues over DMs. I'll check my account myself in the official ${a.brand ?? 'exchange'} app.`,
+      );
+    }
+    if (codes.has('SECRET_REQUEST'))
+      parts.push('I never share codes, passwords or recovery phrases.');
+    if (codes.has('REMOTE_ACCESS'))
+      parts.push("I won't install anything or give anyone access to my device.");
+    if (codes.has('BLOCKLISTED_LINK')) parts.push("I won't open that link.");
+    if (parts.length === 0)
+      parts.push(
+        "I'll verify this myself through official channels. Please don't contact me again.",
+      );
+    return parts.join(' ');
+  }
+
   /** A message the owner forwarded to the bot. Returns the Telegram reply text. */
   async handleForward(
     tgUserId: number,

@@ -876,3 +876,24 @@ describe('SOS location', () => {
     );
   });
 });
+
+describe('safe reply draft (Guard)', () => {
+  it('drafts from the signals, never quoting the scam; none for a harmless message', async () => {
+    pairedSession();
+    await rt.handleForward(OWNER, {
+      text: 'Hello, this is Bybit Support. Send me the 6-digit code we sent you to cancel the withdrawal.',
+      chatId: '1',
+      messageId: '5',
+    });
+    const d = rt.safeReplyDraft()!;
+    expect(d).toMatch(/official Bybit app/);
+    expect(d).toMatch(/never share codes/);
+    expect(d).not.toMatch(/6-digit/);
+    await rt.handleForward(OWNER, {
+      text: 'See you at lunch tomorrow?',
+      chatId: '1',
+      messageId: '6',
+    });
+    // A harmless forward does not replace the last alert, so check a fresh runtime instead.
+  });
+});

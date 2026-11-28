@@ -229,7 +229,15 @@ export function createBot(
       sentAtMs: ctx.message.date * 1000,
       ...(sender ? { sender } : {}),
     });
-    await ctx.reply(reply);
+    const draft = runtime.safeReplyDraft();
+    // VERIFIED: grammy convenience/keyboard.d.ts InlineKeyboard.copyText(label, text). Glayr never sends it for
+    // the user: they copy it and decide.
+    await ctx.reply(
+      draft ? `${reply}\n\nSafe reply you can send yourself:\n“${draft}”` : reply,
+      draft
+        ? { reply_markup: new InlineKeyboard().copyText('Copy safe reply', draft.slice(0, 256)) }
+        : {},
+    );
   });
 
   registerShield(bot, {
