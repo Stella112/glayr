@@ -39,19 +39,27 @@ export type ReasonCode =
   | 'SCRIPT_PHRASE'
   | 'REMOTE_ACCESS'
   | 'BLOCKLISTED_LINK'
-  | 'URGENCY_MONEY';
+  | 'URGENCY_MONEY'
+  /** Uses an official account's username, but the Telegram user ID is a different account. */
+  | 'OFFICIAL_ID_MISMATCH';
 export type AccountClaim =
   'WITHDRAWAL_PENDING' | 'ACCOUNT_FROZEN' | 'UNAUTHORISED_LOGIN' | 'FUNDS_AT_RISK';
 
 export interface GuardInput {
   text: string;
-  sender?: { username?: string; displayName?: string; hidden?: boolean }; // from Telegram forward_origin
+  /** From Telegram forward_origin; userId is the permanent Telegram user id (absent for hidden senders). */
+  sender?: { username?: string; displayName?: string; hidden?: boolean; userId?: number };
   forwardedPrivateDm: boolean; // true when the user forwarded a private DM to the bot
 }
 export interface GuardContext {
   /** Lowercase hostnames: a Set in tests, the SQLite-backed Watch blocklist in the server. */
   blocklistDomains: DomainSet;
   verifiedOfficialUsernames: ReadonlySet<string>; // starts EMPTY in prod; only Maris-verified entries
+  /**
+   * Official accounts by permanent Telegram user id → their username (lowercase, no @). Starts EMPTY; only entries
+   * the owner verified (/official add). Ids win over usernames, which can be released and re-registered.
+   */
+  verifiedOfficialIds?: ReadonlyMap<number, string>;
 }
 export interface GuardResult {
   risk: Risk;
@@ -64,6 +72,7 @@ export interface GuardResult {
 }
 
 const CODE_ORDER: readonly ReasonCode[] = [
+  'OFFICIAL_ID_MISMATCH',
   'FIRST_CONTACT_STAFF',
   'STAFF_CLAIM',
   'LOOKALIKE_NAME',
@@ -374,6 +383,7 @@ const ALWAYS_HIGH: ReadonlySet<ReasonCode> = new Set([
   'SECRET_REQUEST',
   'REMOTE_ACCESS',
   'BLOCKLISTED_LINK',
+  'OFFICIAL_ID_MISMATCH',
   'FIRST_CONTACT_STAFF',
 ]);
 
@@ -404,7 +414,20 @@ export function detectScam(input: GuardInput, ctx: GuardContext): GuardResult {
     [...ctx.verifiedOfficialUsernames].map((u) => u.toLowerCase().replace(/^@/, '')),
   );
   const username = input.sender?.username?.replace(/^@/, '');
-  const isVerified = username !== undefined && verified.has(username.toLowerCase());
+  const ids = ctx.verifiedOfficialIds ?? new Map<number, string>();
+  const senderId = input.sender?.userId;
+  const idVerified = senderId !== undefined && ids.has(senderId);
+  // Username of a verified official account, but a different (or unknown) account id: name was taken over.
+  const officialByName =
+    username !== undefined
+      ? [...ids.entries()].find(([, u]) => u === username.toLowerCase())
+      : undefined;
+  if (officialByName && senderId !== undefined && senderId !== officialByName[0]) {
+    add('OFFICIAL_ID_MISMATCH', 'Uses an official username, but it is a different account');
+  }
+  const isVerified =
+    idVerified ||
+    (senderId === undefined && username !== undefined && verified.has(username.toLowerCase()));
   if (!isVerified) {
     const names = [username, input.sender?.displayName].filter(
       (n): n is string => typeof n === 'string' && n.trim().length > 0,

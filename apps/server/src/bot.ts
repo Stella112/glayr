@@ -9,6 +9,7 @@ import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import type { MessageOrigin } from 'grammy/types';
 import { setTrustedContact, upsertUser, type DB } from './db.ts';
 import { registerShield } from './shieldBot.ts';
+import { officialCommand } from './officials.ts';
 import type { GuardInput } from './engines/guard.ts';
 import type { GlayrRuntime, Notifier } from './runtime.ts';
 
@@ -22,6 +23,7 @@ const HELP = [
   '/disarm — turn the exchange timer off',
   '/kill — cancel all open demo orders now',
   '/contact — set your trusted contact for SOS',
+  '/official — verified official accounts (by Telegram id) Guard trusts',
   '/p2p 250000 Ada Okafor — open a demo P2P order [Bybit P2P: MOCK]',
   '/meet 25 0xSender… — wait for a tUSDT payment on BSC testnet',
   '/order buy 0.001 45000 — OKX demo limit order (large ones need a hold on the glasses)',
@@ -37,7 +39,7 @@ export function senderFromOrigin(o: MessageOrigin | undefined): GuardInput['send
     case 'user': {
       const u = o.sender_user;
       const displayName = [u.first_name, u.last_name].filter(Boolean).join(' ');
-      return { ...(u.username ? { username: u.username } : {}), displayName };
+      return { ...(u.username ? { username: u.username } : {}), displayName, userId: u.id };
     }
     case 'hidden_user':
       return { displayName: o.sender_user_name, hidden: true };
@@ -64,6 +66,8 @@ export function createBot(
   db: DB,
   /** HTTPS URL of the Mini App (P1-1). Without it /setup explains how to pair by command instead. */
   miniAppUrl?: string,
+  /** Guard: the live official-account map (permanent Telegram id → username); starts empty. */
+  officials?: Map<number, string>,
   /** P1-5: starts a Meet; returns the reply text. Absent when BSC testnet / tUSDT is not configured. */
   startMeet?: (amount: string, from: string) => Promise<string>,
 ): { bot: Bot; notifier: Notifier } {
@@ -156,6 +160,13 @@ export function createBot(
     upsertUser(db, uid);
     setTrustedContact(db, ctx.from.id, uid);
     await ctx.reply('Trusted contact saved. A hold on any glasses alert sends them an SOS.');
+  });
+
+  bot.command('official', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    if (!officials) return void (await ctx.reply('Official accounts are not available.'));
+    await ctx.reply(officialCommand(db, officials, ctx.from!.id, ctx.match, Date.now()));
   });
 
   bot.command('approve', async (ctx) => {

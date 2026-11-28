@@ -234,3 +234,47 @@ describe('extractDomains / isBlocklistedHost', () => {
     expect(isBlocklistedHost('example', list)).toBe(false);
   });
 });
+
+describe('official accounts by permanent Telegram id', () => {
+  // Synthetic ids/usernames only; the real allowlist starts empty and is filled by the owner.
+  const ctx = (ids: Array<[number, string]>): GuardContext => ({
+    blocklistDomains: new Set(),
+    verifiedOfficialUsernames: new Set(),
+    verifiedOfficialIds: new Map(ids),
+  });
+  const msg = 'Hello, this is Bybit Support. Your account needs review.';
+
+  it('sender id on the allowlist → its staff-looking name is not held against it', () => {
+    const r = detectScam(
+      {
+        text: 'Scheduled maintenance tonight.',
+        forwardedPrivateDm: true,
+        sender: { username: 'TestExchangeSupport', displayName: 'Bybit Support', userId: 777 },
+      },
+      ctx([[777, 'testexchangesupport']]),
+    );
+    expect(r.codes).not.toContain('STAFF_CLAIM');
+    expect(r.codes).not.toContain('LOOKALIKE_NAME');
+  });
+
+  it('official username but a different account id → OFFICIAL_ID_MISMATCH, HIGH', () => {
+    const r = detectScam(
+      {
+        text: msg,
+        forwardedPrivateDm: true,
+        sender: { username: 'TestExchangeSupport', userId: 999 },
+      },
+      ctx([[777, 'testexchangesupport']]),
+    );
+    expect(r.codes[0]).toBe('OFFICIAL_ID_MISMATCH');
+    expect(r.risk).toBe('HIGH');
+  });
+
+  it('empty allowlist (the default) changes nothing', () => {
+    const r = detectScam(
+      { text: msg, forwardedPrivateDm: true, sender: { username: 'x', userId: 1 } },
+      ctx([]),
+    );
+    expect(r.codes).not.toContain('OFFICIAL_ID_MISMATCH');
+  });
+});

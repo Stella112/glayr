@@ -40,6 +40,7 @@ import { TradeEngine } from './engines/trade.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
 import { ReceiptStore } from './receipts.ts';
 import { latestStoredOkxKey } from './storedKeys.ts';
+import { loadOfficials } from './officials.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
 // Read .env with the shared parser (Node's --env-file truncates values containing '#').
@@ -105,6 +106,9 @@ const trade = new TradeEngine(okx, {
 });
 
 const sockets = new Map<string, WebSocket>();
+// Guard's official-account allowlist (permanent Telegram ids). Starts empty; the owner adds with /official.
+const officialIds = new Map<number, string>();
+loadOfficials(db, officialIds);
 const receipts = new ReceiptStore(db, receiptKey, receiptSigningKey);
 const publicBaseUrl = env.PUBLIC_SERVER_URL || `http://127.0.0.1:${port}`;
 // The bot needs the runtime and the runtime needs the bot's notifier: bind lazily.
@@ -124,7 +128,11 @@ const runtime = new GlayrRuntime({
     : {}),
   ...(env.GLAYR_DEMO_PAYER_EMAIL ? { demoPayerEmail: env.GLAYR_DEMO_PAYER_EMAIL } : {}),
   // Links are checked against the Watch tables (P1-2); the official allowlist starts empty (CLAUDE.md §1.1).
-  guardCtx: { blocklistDomains: sqliteDomainSet(db), verifiedOfficialUsernames: new Set() },
+  guardCtx: {
+    blocklistDomains: sqliteDomainSet(db),
+    verifiedOfficialUsernames: new Set(),
+    verifiedOfficialIds: officialIds,
+  },
   receipts,
   publicBaseUrl,
   // P1-4 voice: Deepgram Nova-3 when a key is set; without it the glasses mic stays off.
@@ -145,6 +153,7 @@ const { bot, notifier: botNotifier } = createBot(
   runtime,
   db,
   env.GLAYR_MINIAPP_URL || undefined,
+  officialIds,
   (amount, from) => startMeetNow(amount, from),
 );
 notifier = botNotifier;
