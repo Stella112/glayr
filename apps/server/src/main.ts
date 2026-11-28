@@ -38,6 +38,7 @@ import { openDb } from './db.ts';
 import { TradeEngine } from './engines/trade.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
 import { ReceiptStore } from './receipts.ts';
+import { latestStoredOkxKey } from './storedKeys.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
 // Read .env with the shared parser (Node's --env-file truncates values containing '#').
@@ -66,11 +67,18 @@ const dev = env.NODE_ENV === 'development';
 const port = num('SERVER_PORT', 8787);
 const db = openDb(env.GLAYR_DB ?? 'glayr.sqlite');
 
-const okx = new OkxDemoAdapter({
-  apiKey: need('OKX_DEMO_API_KEY'),
-  secret: need('OKX_DEMO_API_SECRET'),
-  passphrase: need('OKX_DEMO_PASSPHRASE'),
-});
+// Prefer the key added in the Mini App (P1-1, sealed with MASTER_KEY); otherwise the .env demo key.
+const storedOkx = latestStoredOkxKey(db, masterKey);
+const okx = new OkxDemoAdapter(
+  storedOkx ?? {
+    apiKey: need('OKX_DEMO_API_KEY'),
+    secret: need('OKX_DEMO_API_SECRET'),
+    passphrase: need('OKX_DEMO_PASSPHRASE'),
+  },
+);
+console.log(
+  `[glayr] OKX demo key: ${storedOkx ? 'from the Mini App (encrypted store)' : 'from .env'}`,
+);
 
 const trade = new TradeEngine(okx, {
   heartbeatIntervalS: num('TRADE_HEARTBEAT_INTERVAL_S', 30),
