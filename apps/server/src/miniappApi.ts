@@ -21,6 +21,8 @@ export interface TradingPolicy {
   maxSessionMin: number; // 5–480
   maxOpenOrders: number; // 1–50
   bigOrderUsd: number; // 10–100000
+  /** Event: pause entry orders before scheduled announcements and on heard market-moving news. */
+  eventAutoPause: boolean;
 }
 
 export function validPolicy(v: Record<string, unknown>): TradingPolicy | string {
@@ -29,6 +31,8 @@ export function validPolicy(v: Record<string, unknown>): TradingPolicy | string 
     maxSessionMin: n('maxSessionMin'),
     maxOpenOrders: n('maxOpenOrders'),
     bigOrderUsd: n('bigOrderUsd'),
+    // Older saved policies have no flag: protective pause stays on.
+    eventAutoPause: v.eventAutoPause === undefined ? true : v.eventAutoPause === true,
   };
   if (!Number.isInteger(p.maxSessionMin) || p.maxSessionMin < 5 || p.maxSessionMin > 480)
     return 'Session length must be 5–480 minutes.';

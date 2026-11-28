@@ -202,6 +202,11 @@ export class GlayrRuntime {
   private alertKind: 'guard' | 'watch' | 'event' = 'guard';
   /** Event (P2-1): a listening session the user started with /event on. */
   private eventListening = false;
+  /** Trading policy: pause entries on market events (Mini App, default on). */
+  private eventAutoPause = true;
+  setEventAutoPause(on: boolean): void {
+    this.eventAutoPause = on;
+  }
   private lastEventAt = 0;
   /** Last Truth report: reused as STALE (with its age) when the exchange cannot be read. */
   private lastTruth: TruthReport | undefined;
@@ -542,7 +547,8 @@ export class GlayrRuntime {
     const now = this.d.now();
     const price = await this.d.lastPrice?.().catch(() => undefined);
     const asset = this.d.trade.status().asset.split('-')[0] ?? 'BTC';
-    const armed = this.d.trade.status().state === 'ARMED';
+    const isArmed = this.d.trade.status().state === 'ARMED';
+    const armed = isArmed && this.eventAutoPause; // "armed" here means: pause now
     let cancelled = 0;
     if (armed) {
       const r = await this.d.trade.kill(); // cancels entry orders only; protective stops stay; timer off
@@ -561,7 +567,9 @@ export class GlayrRuntime {
           `📢 Glayr Event: "${terms.join('", "')}" heard${price !== undefined ? ` · ${asset} ${price.toLocaleString('en-US')}` : ''}`,
           armed
             ? `Trade paused: ${cancelled} entry order(s) cancelled, protective stops kept. Hold on the glasses or /arm to re-arm.`
-            : 'Trade was not armed: nothing changed.',
+            : isArmed
+              ? 'Trade stays armed: your policy is set to notify only (change it in /setup).'
+              : 'Trade was not armed: nothing changed.',
           'Glayr does not predict direction.',
         ].join('\n'),
         'market_event',

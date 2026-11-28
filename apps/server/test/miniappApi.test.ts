@@ -142,13 +142,13 @@ describe('Mini App setup flow', () => {
 
 describe('Mini App control centre (owner only)', () => {
   let app2: FastifyInstance;
-  let policy = { maxSessionMin: 120, maxOpenOrders: 10, bigOrderUsd: 500 };
+  let policy = { maxSessionMin: 120, maxOpenOrders: 10, bigOrderUsd: 500, eventAutoPause: true };
   let keyChanges: Array<unknown>;
   let unpaired: number[];
   beforeEach(async () => {
     keyChanges = [];
     unpaired = [];
-    policy = { maxSessionMin: 120, maxOpenOrders: 10, bigOrderUsd: 500 };
+    policy = { maxSessionMin: 120, maxOpenOrders: 10, bigOrderUsd: 500, eventAutoPause: true };
     app2 = Fastify();
     app2.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_r, b, done) =>
       done(null, b),
@@ -208,7 +208,12 @@ describe('Mini App control centre (owner only)', () => {
       bigOrderUsd: 250,
     });
     expect(ok.json()).toMatchObject({ ok: true });
-    expect(policy).toEqual({ maxSessionMin: 30, maxOpenOrders: 3, bigOrderUsd: 250 });
+    expect(policy).toEqual({
+      maxSessionMin: 30,
+      maxOpenOrders: 3,
+      bigOrderUsd: 250,
+      eventAutoPause: true,
+    });
   });
 
   it('saving and revoking the OKX key notifies the server both times', async () => {

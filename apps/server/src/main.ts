@@ -15,6 +15,10 @@ import {
   OkxDemoAdapter,
   PaystackTestAdapter,
   BscTestnetReader,
+  fetchFedFeed,
+  fetchFomcMeetings,
+  fomcStatementTime,
+  type FomcMeeting,
   DeepgramStream,
   fetchMetaMask,
   fetchScamSniffer,
@@ -43,6 +47,7 @@ import { ReceiptStore } from './receipts.ts';
 import { latestStoredOkxKey } from './storedKeys.ts';
 import { validPolicy, type TradingPolicy } from './miniappApi.ts';
 import { loadOfficials } from './officials.ts';
+import { affectedAssets, detectCampaigns } from './engines/watchCampaigns.ts';
 import { businessReplySender } from './businessBot.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
@@ -167,6 +172,7 @@ const defaultPolicy: TradingPolicy = {
   maxSessionMin: num('TRADE_MAX_SESSION_MIN', 120),
   maxOpenOrders: num('TRADE_MAX_OPEN_ORDERS', 10),
   bigOrderUsd: num('BIG_ORDER_USD', 500),
+  eventAutoPause: env.EVENT_AUTO_PAUSE !== 'false',
 };
 function readPolicy(): TradingPolicy {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'trading_policy'").get() as
@@ -177,6 +183,7 @@ function readPolicy(): TradingPolicy {
 function applyPolicy(p: TradingPolicy): void {
   trade.updateLimits({ maxSessionS: p.maxSessionMin * 60, maxOpenOrders: p.maxOpenOrders });
   runtime.setBigOrderUsd(p.bigOrderUsd);
+  runtime.setEventAutoPause(p.eventAutoPause);
 }
 applyPolicy(readPolicy());
 
@@ -290,9 +297,21 @@ async function runAnnouncements(): Promise<string> {
     const { baseline, fresh } = ingestAnnouncements(db, 'okx', await okx.announcements(), now);
     const maintenance = (await okx.systemStatus()).filter((m) => !maintenanceSeen.has(m.title));
     maintenanceSeen = new Set([...maintenanceSeen, ...maintenance.map((m) => m.title)]);
+    // Personalised: mark notices that mention assets the user holds on the connected exchange.
+    const held = await okx
+      .balances()
+      .then((b) => b.filter((x) => Number(x.eq) > 0).map((x) => x.ccy))
+      .catch(() => [] as string[]);
+    const assets = [...new Set([...held, okx.asset.split('-')[0] ?? 'BTC'])];
     const items = [
       ...maintenance.map((m) => ({ title: `Maintenance: ${m.title}` })),
-      ...fresh.map((a) => ({ title: a.title, url: a.url })),
+      ...fresh.map((a) => {
+        const mine = affectedAssets(a.title, assets);
+        return {
+          title: mine.length ? `★ Your assets (${mine.join(', ')}): ${a.title}` : a.title,
+          url: a.url,
+        };
+      }),
     ];
     runtime.watchNews('OKX', items);
     if (items.length && watchChannel) {
@@ -313,6 +332,96 @@ async function runAnnouncements(): Promise<string> {
 }
 void runAnnouncements();
 const announceTimer = setInterval(() => void runAnnouncements(), 30 * 60_000);
+
+async function postToWatchChannel(lines: string[]): Promise<void> {
+  if (watchChannel)
+    await bot.api.sendMessage(watchChannel, lines.join('\n')).catch(() => undefined);
+}
+
+// Watch: economic announcements — Federal Reserve speeches and monetary-policy releases (official RSS).
+async function runFed(): Promise<string> {
+  try {
+    const now = Date.now();
+    const toAnn = (src: Awaited<ReturnType<typeof fetchFedFeed>>, type: string) =>
+      src.map((i) => ({ annType: type, title: i.title, url: i.link, pTime: i.published }));
+    const speeches = ingestAnnouncements(
+      db,
+      'fed-speech',
+      toAnn(await fetchFedFeed('speeches'), 'speech'),
+      now,
+      () => true,
+    );
+    const policy = ingestAnnouncements(
+      db,
+      'fed-policy',
+      toAnn(await fetchFedFeed('policy'), 'policy'),
+      now,
+      () => true,
+    );
+    const items = [
+      ...policy.fresh.map((a) => ({ title: `Fed policy: ${a.title}`, url: a.url })),
+      ...speeches.fresh.map((a) => ({ title: `Fed speech: ${a.title}`, url: a.url })),
+    ];
+    runtime.watchNews('Fed', items);
+    if (items.length) {
+      await postToWatchChannel([
+        '🛰 Glayr Watch · economic announcements',
+        ...items.map((i) => `• ${i.title}\n  ${i.url}`),
+        'Source: Federal Reserve official RSS feeds.',
+      ]);
+    }
+    return `Fed: ${items.length} new.`;
+  } catch (e) {
+    console.error('[glayr] fed feeds failed:', (e as Error).message);
+    return `Fed feeds failed: ${(e as Error).message}`;
+  }
+}
+void runFed();
+const fedTimer = setInterval(() => void runFed(), 30 * 60_000);
+
+// Watch: fake-support campaigns from Glayr's own anonymised detections and user reports.
+const campaignTimer = setInterval(() => {
+  for (const c of detectCampaigns(db, Date.now())) {
+    const title = `New security warning: fake ${c.brand} support accounts targeting Telegram users`;
+    runtime.watchNews('Glayr', [{ title }]);
+    void postToWatchChannel([
+      `🛰 Glayr Watch · ${title}`,
+      `${c.count} high-risk messages impersonating ${c.brand} in the last 24 h (anonymised Glayr detections and user reports).`,
+      `${c.brand} staff never DM first. Never share codes or recovery phrases.`,
+    ]);
+  }
+}, 5 * 60_000);
+
+// Event: the FOMC decision day from the official Fed calendar. One hour before 2 p.m. New York: a notice. Fifteen
+// minutes before, if the user's policy allows it, an armed session pauses entries (stops kept, re-arm required).
+let fomc: FomcMeeting[] = [];
+const fomcAnnounced = new Set<string>();
+async function refreshFomc(): Promise<void> {
+  const y = new Date().getUTCFullYear();
+  fomc = [
+    ...(await fetchFomcMeetings(y).catch(() => [])),
+    ...(await fetchFomcMeetings(y + 1).catch(() => [])),
+  ];
+}
+void refreshFomc();
+const fomcRefreshTimer = setInterval(() => void refreshFomc(), 24 * 3600_000);
+const fomcTimer = setInterval(() => {
+  const now = Date.now();
+  for (const m of fomc) {
+    const at = fomcStatementTime(m.decisionDay);
+    const toGo = at - now;
+    if (toGo <= 60 * 60_000 && toGo > 15 * 60_000 && !fomcAnnounced.has(`${m.label}:notice`)) {
+      fomcAnnounced.add(`${m.label}:notice`);
+      runtime.watchNews('Fed', [
+        { title: `FOMC rate decision approaching (${m.label}, 2 p.m. New York)` },
+      ]);
+    }
+    if (toGo <= 15 * 60_000 && toGo > -30 * 60_000 && !fomcAnnounced.has(`${m.label}:pause`)) {
+      fomcAnnounced.add(`${m.label}:pause`);
+      if (readPolicy().eventAutoPause) void runtime.onMarketEvent(['FOMC decision']);
+    }
+  }
+}, 60_000);
 
 // Glayr Meet (P1-5): while a meet is open, read each new BSC testnet block (no eth_getLogs there).
 const meetTo = env.MEET_RECEIVE_ADDRESS || undefined;
@@ -392,6 +501,10 @@ async function shutdown(sig: string): Promise<void> {
   clearInterval(ticker);
   clearInterval(watchTimer);
   clearInterval(announceTimer);
+  clearInterval(fedTimer);
+  clearInterval(campaignTimer);
+  clearInterval(fomcRefreshTimer);
+  clearInterval(fomcTimer);
   clearInterval(meetTimer);
   await bot.stop().catch(() => undefined);
   await app.close().catch(() => undefined);

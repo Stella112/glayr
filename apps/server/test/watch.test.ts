@@ -11,6 +11,7 @@ import {
   ingestAnnouncements,
   isSecurityRelevant,
 } from '../src/engines/watch.ts';
+import { addScamReport, affectedAssets, detectCampaigns } from '../src/engines/watchCampaigns.ts';
 
 let db: DB;
 beforeEach(() => {
@@ -136,5 +137,45 @@ describe('official announcements (OKX, real sample)', () => {
     const r = ingestAnnouncements(db, 'okx', [...real, fresh, promo], 3);
     expect(r).toEqual({ baseline: false, fresh: [fresh] });
     expect(ingestAnnouncements(db, 'okx', [fresh], 4).fresh).toEqual([]);
+  });
+});
+
+describe('Watch: campaigns, reports, regulatory, personalised', () => {
+  it('three high-risk fake-Bybit messages in 24 h → one campaign alert, not repeated within a day', () => {
+    for (let i = 0; i < 2; i++) {
+      db.prepare('INSERT INTO audit (ts, actor, action, details_json) VALUES (?, ?, ?, ?)').run(
+        1000 + i,
+        'tg:x',
+        'GUARD',
+        JSON.stringify({ risk: 'HIGH', brand: 'Bybit' }),
+      );
+    }
+    expect(detectCampaigns(db, 2000)).toEqual([]);
+    addScamReport(db, { brand: 'Bybit', codes: ['STAFF_CLAIM'], domains: [] }, 1500);
+    expect(detectCampaigns(db, 2000)).toEqual([{ brand: 'Bybit', count: 3 }]);
+    expect(detectCampaigns(db, 3000)).toEqual([]);
+  });
+  it('reports keep no text', () => {
+    addScamReport(db, { brand: 'OKX', codes: ['SECRET_REQUEST'], domains: ['bad.example'] }, 1);
+    expect(Object.keys(db.prepare('SELECT * FROM scam_reports LIMIT 1').get() as object)).toEqual([
+      'id',
+      'ts',
+      'brand',
+      'codes_json',
+      'domains_json',
+    ]);
+  });
+  it('regulatory notices are relevant; asset mentions are personalised', () => {
+    expect(
+      isSecurityRelevant({
+        annType: 'x',
+        title: 'Update on MiCA licence for EU users',
+        url: 'u',
+        pTime: 1,
+      }),
+    ).toBe(true);
+    expect(
+      affectedAssets('OKX to delist DORA, ICX, STORJ and ELF', ['BTC', 'ICX', 'USDT']),
+    ).toEqual(['ICX']);
   });
 });

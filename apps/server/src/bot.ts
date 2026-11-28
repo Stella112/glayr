@@ -11,6 +11,8 @@ import { setTrustedContact, upsertUser, type DB } from './db.ts';
 import { registerShield } from './shieldBot.ts';
 import { registerBusiness } from './businessBot.ts';
 import { officialCommand } from './officials.ts';
+import { detectScam } from './engines/guard.ts';
+import { addScamReport } from './engines/watchCampaigns.ts';
 import type { GuardInput } from './engines/guard.ts';
 import type { GlayrRuntime, Notifier } from './runtime.ts';
 
@@ -25,6 +27,7 @@ const HELP = [
   '/kill — cancel all open demo orders now',
   '/contact — set your trusted contact for SOS',
   '/official — verified official accounts (by Telegram id) Guard trusts',
+  '/report — report a scam anonymously (feeds Glayr Watch)',
   '/event on|off — listen for market-moving news; pause entries while armed',
   '/record — turn a spoken or written deal into a receipt both sides confirm',
   'In groups (bot as admin): lookalike admins and scam messages are flagged; reply /check to any message',
@@ -169,6 +172,26 @@ export function createBot(
     upsertUser(db, uid);
     setTrustedContact(db, ctx.from.id, uid);
     await ctx.reply('Trusted contact saved. A hold on any glasses alert sends them an SOS.');
+  });
+
+  // Watch: users voluntarily report a scam. Only brand, signal codes and domains are kept — never text or sender.
+  bot.command('report', async (ctx) => {
+    const target = ctx.message?.reply_to_message;
+    const text = (target?.text ?? target?.caption ?? ctx.match).trim();
+    if (!text) {
+      return void (await ctx.reply(
+        'Reply /report to the scam message (or write /report followed by it). Glayr keeps only the impersonated brand, the warning signs and any links — never the text or who sent it.',
+      ));
+    }
+    const g = detectScam({ text, forwardedPrivateDm: true }, runtime.guardContext());
+    addScamReport(
+      db,
+      { ...(g.brand ? { brand: g.brand } : {}), codes: g.codes, domains: g.blocklistedDomains },
+      Date.now(),
+    );
+    await ctx.reply(
+      `Thank you — reported anonymously${g.brand ? ` as a fake ${g.brand} attempt` : ''}. Reports feed Glayr Watch campaign warnings.`,
+    );
   });
 
   bot.command('official', async (ctx) => {

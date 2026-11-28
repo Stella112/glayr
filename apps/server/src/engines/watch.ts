@@ -140,7 +140,7 @@ export interface Announcement {
 
 /** Titles that matter for money safety: security, scams, maintenance, deposit/withdrawal changes, delistings. */
 const SECURITY_RELEVANT =
-  /\b(security|phishing|scam|fraud|impersonat|fake|maintenance|upgrade|suspen|halt|resum|deposit|withdraw|delist|migration|migrate|swap|rebrand|hack|exploit|outage|disruption)/i;
+  /\b(security|phishing|scam|fraud|impersonat|fake|maintenance|upgrade|suspen|halt|resum|deposit|withdraw|delist|migration|migrate|swap|rebrand|hack|exploit|outage|disruption|regulat|complian|licen[cs]|sanction|mica|kyc|aml|travel rule)/i;
 
 export function isSecurityRelevant(a: Announcement): boolean {
   return SECURITY_RELEVANT.test(a.title) || /delist|security|maintenance/i.test(a.annType);
@@ -155,6 +155,8 @@ export function ingestAnnouncements(
   source: string,
   items: readonly Announcement[],
   now: number,
+  /** Which new items to report (default: security-relevant only). */
+  relevant: (a: Announcement) => boolean = isSecurityRelevant,
 ): { baseline: boolean; fresh: Announcement[] } {
   db.exec(`CREATE TABLE IF NOT EXISTS watch_announcements (
   url TEXT PRIMARY KEY,
@@ -175,7 +177,7 @@ export function ingestAnnouncements(
     for (const a of items) {
       if (
         ins.run(a.url, source, a.title, a.annType, a.pTime, now).changes > 0 &&
-        isSecurityRelevant(a)
+        relevant(a)
       ) {
         fresh.push(a);
       }
