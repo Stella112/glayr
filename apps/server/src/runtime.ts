@@ -21,6 +21,7 @@ import {
 } from '@glayr/shared';
 import { BybitP2PMockAdapter, fiatToMinor, type SttStream } from '@glayr/adapters';
 import { codeWordSpoken } from './secretBox.ts';
+import { Approvals, orderBinding, replyBinding } from './approvals.ts';
 import { detectEventTerms, EVENT_COOLDOWN_MS } from './engines/event.ts';
 import {
   extractTerms,
@@ -191,8 +192,17 @@ export class GlayrRuntime {
   lastRisk: 'LOW' | 'MEDIUM' | 'HIGH' | undefined;
   /** A safe reply waiting for the wearer's hold (Chat Automation). */
   private pendingReply:
-    | { connectionId: string; chatId: number; text: string; evidenceId: number; expiresAt: number }
+    | {
+        connectionId: string;
+        chatId: number;
+        text: string;
+        evidenceId: number;
+        expiresAt: number;
+        token: string;
+      }
     | undefined;
+  /** Single-use tokens bound to the exact action and amount (orders) or text (replies). */
+  private readonly approvals: Approvals;
   private order: ActiveOrder | undefined;
   private pressStartedAt: number | undefined;
   private pendingRefs: string[] = [];
@@ -231,6 +241,7 @@ export class GlayrRuntime {
   constructor(deps: RuntimeDeps) {
     this.d = deps;
     this.p2p = deps.p2p ?? new BybitP2PMockAdapter();
+    this.approvals = new Approvals(deps.db);
     deps.trade.onEvent((e) => this.onTradeEvent(e));
     this.screen = this.homeScreen();
   }
@@ -602,6 +613,8 @@ export class GlayrRuntime {
   micWanted(): boolean {
     if (!this.d.stt || this.ownerTgId === undefined) return false;
     if (this.eventListening || this.recording) return true;
+    // While armed, listen for "Glayr disarm / kill" (wearer voice only).
+    if (['ARMED', 'AWAY', 'RETURNING'].includes(this.d.trade.status().state)) return true;
     if (!this.prefs.voiceSos) return false;
     const row = this.d.db
       .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
@@ -650,12 +663,25 @@ export class GlayrRuntime {
         await this.onMarketEvent(terms);
       }
     }
+    const wearer = roles.self > 0 && roles.self >= roles.other + roles.unknown;
+    const simulated = this.sim.speaker !== 'unknown';
+    // Voice Trade commands: "Glayr disarm" / "Glayr kill". Protective only (nothing is armed or placed by
+    // voice), and only in the wearer's own voice (speakerRole Self).
+    const cmd = voiceTradeCommand(text);
+    if (cmd) {
+      if (!wearer) {
+        audit(this.d.db, 'voice', 'TRADE_CMD_NOT_WEARER', { cmd, roles, simulated }, this.d.now());
+        this.notifyOwner(`"Glayr ${cmd}" was heard, but not in your own voice. Nothing done.`);
+        return;
+      }
+      audit(this.d.db, 'voice', 'TRADE_CMD', { cmd, simulated }, this.d.now());
+      this.notifyOwner(`Voice: ${cmd === 'kill' ? await this.kill() : await this.disarm()}`);
+      return;
+    }
     const row = this.d.db
       .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
       .get(this.ownerTgId) as { h: string | null } | undefined;
     if (!(await codeWordSpoken(text, row?.h))) return;
-    const wearer = roles.self > 0 && roles.self >= roles.other + roles.unknown;
-    const simulated = this.sim.speaker !== 'unknown';
     if (!wearer) {
       audit(this.d.db, 'voice', 'CODE_WORD_NOT_WEARER', { roles, simulated }, this.d.now());
       this.notifyOwner('Your SOS word was heard, but not in your own voice. SOS NOT sent.');
@@ -868,13 +894,15 @@ export class GlayrRuntime {
 
   async arm(): Promise<string> {
     const st = await this.d.trade.arm(this.d.now());
+    this.refreshMic();
     return st.state === 'ARMED'
-      ? `ARMED · ${st.exchange}. Orders stay live only while your glasses are on.`
+      ? `ARMED · ${st.exchange}. Orders stay live only while your glasses are on.${st.exchange.startsWith('Binance') ? ' Note: on Binance the timer also cancels stop orders.' : ''}`
       : `Not armed: ${st.blockDetail ?? st.blockReason ?? st.state}`;
   }
 
   async disarm(): Promise<string> {
     await this.d.trade.disarm();
+    this.refreshMic();
     this.show(this.homeScreen());
     return 'Disarmed. The exchange timer is off.';
   }
@@ -1005,12 +1033,14 @@ export class GlayrRuntime {
     const draft = this.safeReplyDraft();
     if (!a?.business || !draft) return 'There is no message from an authorized chat to reply to.';
     if (!this.d.sendBusinessReply) return 'Replies are not available.';
+    const binding = replyBinding(a.business.connectionId, a.business.chatId, draft);
     this.pendingReply = {
       connectionId: a.business.connectionId,
       chatId: a.business.chatId,
       text: draft,
       evidenceId: a.evidenceId,
       expiresAt: this.d.now() + 60_000,
+      token: this.approvals.issue('reply', binding, this.d.now(), 60_000),
     };
     this.show({
       screen: 'CONFIRM',
@@ -1636,7 +1666,15 @@ export class GlayrRuntime {
   // ── Orders with deliberate confirmation (Trade) ──────────────────────────────────────────────────────
 
   private pendingOrder:
-    { side: 'buy' | 'sell'; px: string; sz: string; usd: number; expiresAt: number } | undefined;
+    | {
+        side: 'buy' | 'sell';
+        px: string;
+        sz: string;
+        usd: number;
+        expiresAt: number;
+        token: string;
+      }
+    | undefined;
 
   /**
    * /order buy|sell <size> <price>. Only while ARMED (orders live only while the glasses are worn). At or above
@@ -1654,7 +1692,14 @@ export class GlayrRuntime {
     const asset = st.asset.split('-')[0] ?? 'BTC';
     const now = this.d.now();
     if (usd >= this.bigOrderUsd()) {
-      this.pendingOrder = { side, px, sz, usd, expiresAt: now + 30_000 };
+      this.pendingOrder = {
+        side,
+        px,
+        sz,
+        usd,
+        expiresAt: now + 30_000,
+        token: this.approvals.issue('order', orderBinding(side, sz, px, usd), now, 30_000),
+      };
       audit(this.d.db, 'trade', 'ORDER_CONFIRM_REQUESTED', { side, sz, px, usd }, now);
       this.show({
         screen: 'CONFIRM',
@@ -2052,7 +2097,13 @@ export class GlayrRuntime {
           const r = this.pendingReply;
           if (isHold) {
             this.pendingReply = undefined;
-            if (now > r.expiresAt) {
+            const ok = this.approvals.consume(
+              r.token,
+              'reply',
+              replyBinding(r.connectionId, r.chatId, r.text),
+              now,
+            ).ok;
+            if (!ok || now > r.expiresAt) {
               this.show({
                 screen: 'CONFIRM',
                 lines: ['NOT SENT', 'Confirmation expired'],
@@ -2104,12 +2155,18 @@ export class GlayrRuntime {
         const p = this.pendingOrder;
         if (p && isHold) {
           this.pendingOrder = undefined;
-          if (now > p.expiresAt || this.d.trade.status().state !== 'ARMED') {
+          const auth = this.approvals.consume(
+            p.token,
+            'order',
+            orderBinding(p.side, p.sz, p.px, p.usd),
+            now,
+          );
+          if (!auth.ok || now > p.expiresAt || this.d.trade.status().state !== 'ARMED') {
             this.show({
               screen: 'CONFIRM',
               lines: copy.orderDone(
                 false,
-                now > p.expiresAt ? 'Confirmation expired' : 'Not armed',
+                !auth.ok || now > p.expiresAt ? 'Confirmation expired' : 'Not armed',
               ),
               mock: false,
             });
@@ -2135,4 +2192,12 @@ export class GlayrRuntime {
         break;
     }
   }
+}
+
+/** "Glayr disarm" / "Glayr kill" (also "glare", a common speech-to-text spelling), else undefined. */
+export function voiceTradeCommand(text: string): 'disarm' | 'kill' | undefined {
+  const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
+  const m = t.match(/\b(?:glayr|glare|glair|gleir)\s+(disarm|kill|cancel all)\b/);
+  if (!m) return undefined;
+  return m[1] === 'disarm' ? 'disarm' : 'kill';
 }

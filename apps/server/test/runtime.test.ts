@@ -5,7 +5,7 @@ import type { ServerToGlasses } from '@glayr/shared';
 import { openDb, setTrustedContact, type DB } from '../src/db.ts';
 import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.ts';
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
-import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS } from '../src/runtime.ts';
+import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS, voiceTradeCommand } from '../src/runtime.ts';
 import { ReceiptStore } from '../src/receipts.ts';
 import { hashCodeWord } from '../src/secretBox.ts';
 import type { WatchReport } from '../src/engines/watch.ts';
@@ -21,7 +21,10 @@ class FakeExchange implements DeadMansSwitchExchange {
     return { ok: true as const };
   }
   async heartbeat() {}
-  async disarm() {}
+  disarms = 0;
+  async disarm() {
+    this.disarms++;
+  }
   async cancelAllNow() {
     const n = this.open;
     this.open = 0;
@@ -704,6 +707,26 @@ describe('spoken SOS code word (P1-4)', () => {
     rt.sim.speaker = 'self';
     await say(id, 'unknown', 'Blue, mango!');
     expect(sosToContact()).toBe(1);
+  });
+
+  it('"Glayr disarm" in the wearer voice disarms; in another voice it does nothing', async () => {
+    const id = setup();
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    await rt.arm();
+    await say(id, 'other', 'glayr disarm');
+    expect(sent.at(-1)!.text).toContain('not in your own voice. Nothing done.');
+    expect(ex.disarms).toBe(0);
+    await say(id, 'self', 'Glayr, disarm.');
+    expect(sent.at(-1)!.text).toContain('Voice: Disarmed.');
+    expect(ex.disarms).toBe(1);
+  });
+
+  it('voiceTradeCommand reads only the wake word + command', () => {
+    expect(voiceTradeCommand('ok glare kill')).toBe('kill');
+    expect(voiceTradeCommand('Glayr cancel all')).toBe('kill');
+    expect(voiceTradeCommand('please disarm')).toBeUndefined();
+    expect(voiceTradeCommand('kill the lights glayr')).toBeUndefined();
   });
 
   it('speech without the word does nothing; transcripts are never logged', async () => {

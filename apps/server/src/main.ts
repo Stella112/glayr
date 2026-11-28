@@ -13,6 +13,7 @@ import {
 } from '@glayr/shared';
 import {
   OkxDemoAdapter,
+  BinanceDemoAdapter,
   PaystackTestAdapter,
   BscTestnetReader,
   fetchFedFeed,
@@ -103,9 +104,23 @@ console.log(
   `[glayr] OKX demo key: ${storedOkx ? 'from the Mini App (encrypted store)' : 'from .env'}`,
 );
 
-const trade = new TradeEngine(okx, {
-  heartbeatIntervalS: num('TRADE_HEARTBEAT_INTERVAL_S', 30),
-  windowS: num('TRADE_WINDOW_S', 60),
+// Trade exchange: OKX demo (primary) or Binance demo futures (secondary), chosen with TRADE_EXCHANGE.
+// Truth and Watch keep reading OKX. Binance's verified countdown range is 1-10 s, so it heartbeats faster.
+const useBinance = env.TRADE_EXCHANGE === 'binance';
+if (env.TRADE_EXCHANGE && !['okx', 'binance'].includes(env.TRADE_EXCHANGE))
+  throw new Error('TRADE_EXCHANGE must be okx or binance');
+const tradeEx = useBinance
+  ? new BinanceDemoAdapter({
+      apiKey: need('BINANCE_DEMO_API_KEY'),
+      secret: need('BINANCE_DEMO_API_SECRET'),
+    })
+  : okx;
+console.log(`[glayr] Trade exchange: ${tradeEx.label}`);
+const trade = new TradeEngine(tradeEx, {
+  heartbeatIntervalS: useBinance
+    ? num('BINANCE_HEARTBEAT_INTERVAL_S', 4)
+    : num('TRADE_HEARTBEAT_INTERVAL_S', 30),
+  windowS: useBinance ? num('BINANCE_WINDOW_S', 10) : num('TRADE_WINDOW_S', 60),
   presenceTimeoutS: num('PRESENCE_TIMEOUT_S', 15),
   explicitRearm: true,
   maxSessionS: num('TRADE_MAX_SESSION_MIN', 120) * 60,
@@ -135,8 +150,8 @@ const runtime = new GlayrRuntime({
   sendToGlasses: makeGlassesSender(sockets),
   trade,
   truthSource: okx,
-  placeOrder: (side, px, sz) => okx.placeLimit(side, px, sz),
-  lastPrice: () => okx.lastPrice(),
+  placeOrder: (side, px, sz) => tradeEx.placeLimit(side, px, sz),
+  lastPrice: () => tradeEx.lastPrice(),
   sendBusinessReply: (connectionId, chatId, text) =>
     sendBusinessReplyLate(connectionId, chatId, text),
   bigOrderUsd: num('BIG_ORDER_USD', 500),
