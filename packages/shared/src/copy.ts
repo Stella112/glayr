@@ -213,6 +213,34 @@ export const copy = {
   ],
 
   /** Glayr Watch (P1-2): new phishing sites on the public lists. The example is defanged ("[.]"). */
+  /** Glayr Event: a market-moving term was heard. `cancelled` is set only when Trade was armed. */
+  marketEvent: (
+    term: string,
+    asset: string,
+    price: number | undefined,
+    cancelled?: number,
+  ): Lines => [
+    clip(`EVENT · ${term}`, MAX_CHARS),
+    price !== undefined
+      ? clip(`${asset} ${price.toLocaleString('en-US')}`, MAX_CHARS)
+      : `${asset} price n/a`,
+    cancelled !== undefined
+      ? clip(`Paused · ${plural(cancelled, 'order')} off`, MAX_CHARS)
+      : 'Trade not armed',
+    cancelled !== undefined ? 'Stops kept · Hold: re-arm' : 'Double tap: back',
+  ],
+
+  /** Glayr Record: listening for the terms of a deal. */
+  recording: (): Lines => ['RECORDING DEAL', 'Say amount, price, due time', 'Double tap: stop'],
+
+  /** Glayr Record: terms found, the wearer confirms with a hold. */
+  recordConfirm: (summary: readonly string[]): Lines => [
+    'RECORD · confirm terms',
+    clip(summary[0] ?? 'No terms found', MAX_CHARS),
+    clip(summary.slice(1).join(' · ') || ' ', MAX_CHARS),
+    'Hold: confirm · 2x tap: drop',
+  ],
+
   /** Glayr Watch: an official exchange announcement that matters for money safety. */
   watchNews: (source: string, title: string): Lines => {
     // Fill line 1 with whole words up to 32 chars; the rest goes on line 2 (clipped).

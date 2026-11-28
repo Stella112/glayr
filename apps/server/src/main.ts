@@ -122,6 +122,7 @@ const runtime = new GlayrRuntime({
   trade,
   truthSource: okx,
   placeOrder: (side, px, sz) => okx.placeLimit(side, px, sz),
+  lastPrice: () => okx.lastPrice(),
   bigOrderUsd: num('BIG_ORDER_USD', 500),
   wallet: new MockWalletHistoryAdapter(),
   ...(env.PAYSTACK_TEST_SECRET_KEY

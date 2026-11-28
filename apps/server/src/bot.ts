@@ -24,6 +24,8 @@ const HELP = [
   '/kill — cancel all open demo orders now',
   '/contact — set your trusted contact for SOS',
   '/official — verified official accounts (by Telegram id) Guard trusts',
+  '/event on|off — listen for market-moving news; pause entries while armed',
+  '/record — turn a spoken or written deal into a receipt both sides confirm',
   'In groups (bot as admin): lookalike admins and scam messages are flagged; reply /check to any message',
   '/p2p 250000 Ada Okafor — open a demo P2P order [Bybit P2P: MOCK]',
   '/meet 25 0xSender… — wait for a tUSDT payment on BSC testnet',
@@ -168,6 +170,55 @@ export function createBot(
     if (deny) return void (await ctx.reply(deny));
     if (!officials) return void (await ctx.reply('Official accounts are not available.'));
     await ctx.reply(officialCommand(db, officials, ctx.from!.id, ctx.match, Date.now()));
+  });
+
+  bot.command('event', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const arg = ctx.match.trim().toLowerCase();
+    if (arg !== 'on' && arg !== 'off')
+      return void (await ctx.reply('Usage: /event on  or  /event off'));
+    await ctx.reply(runtime.setEventListening(arg === 'on'));
+  });
+
+  bot.command('record', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const m = ctx.match.trim();
+    const start = /^start(?:\s+(\d{3,15}))?$/i.exec(m);
+    const text = /^text\s+(\d{3,15}|-)\s+(.{5,1000})$/is.exec(m);
+    if (start)
+      return void (await ctx.reply(
+        runtime.startRecording(start[1] ? Number(start[1]) : undefined),
+      ));
+    if (/^stop$/i.test(m)) return void (await ctx.reply(runtime.stopRecording()));
+    if (text) {
+      return void (await ctx.reply(
+        runtime.recordFromText(text[2]!, text[1] === '-' ? undefined : Number(text[1])),
+      ));
+    }
+    await ctx.reply(
+      [
+        'Record a deal as a signed receipt both sides confirm:',
+        '/record start [their Telegram id] — speak the terms, then double tap on the glasses',
+        '/record text <their Telegram id or -> <terms> — written terms',
+        'The other side must have started this bot; they answer /confirm <id> or /reject <id>.',
+      ].join('\n'),
+    );
+  });
+
+  // The counterparty of a recorded deal (not the owner) answers these.
+  bot.command('confirm', async (ctx) => {
+    const id = Number(ctx.match.trim());
+    if (!ctx.from || !Number.isInteger(id))
+      return void (await ctx.reply('Usage: /confirm <deal id>'));
+    await ctx.reply(runtime.answerRecord(ctx.from.id, id, true));
+  });
+  bot.command('reject', async (ctx) => {
+    const id = Number(ctx.match.trim());
+    if (!ctx.from || !Number.isInteger(id))
+      return void (await ctx.reply('Usage: /reject <deal id>'));
+    await ctx.reply(runtime.answerRecord(ctx.from.id, id, false));
   });
 
   bot.command('approve', async (ctx) => {

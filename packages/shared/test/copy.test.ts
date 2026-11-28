@@ -54,6 +54,16 @@ const screens: Record<string, readonly string[]> = {
   guardWithTruth: copy.guardWithTruth('Telegram Wallet', 'Glayr found no pending withdrawal', true),
   truthUnknown: copy.truthUnknown(),
   markedScam: copy.markedScam(),
+  marketEventArmed: copy.marketEvent('jobs report', 'BTC', 123456789.12, 12),
+  marketEventIdle: copy.marketEvent('interest rate', 'BTC', undefined),
+  recording: copy.recording(),
+  recordConfirm: copy.recordConfirm([
+    '1,000,000,000 USDT',
+    'price 99999999 NGN per USDT',
+    'due tomorrow 11:30 pm',
+    'ref GLAYR-12345678901234567890',
+  ]),
+  recordConfirmEmpty: copy.recordConfirm([]),
   watchNews: copy.watchNews(
     'OKX',
     'OKX to delist DORA, ICX, STORJ, ZEUS and ELF spot trading pairs and more pairs after that',

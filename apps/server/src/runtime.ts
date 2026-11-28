@@ -19,6 +19,14 @@ import {
 } from '@glayr/shared';
 import { BybitP2PMockAdapter, fiatToMinor, type SttStream } from '@glayr/adapters';
 import { codeWordSpoken } from './secretBox.ts';
+import { detectEventTerms, EVENT_COOLDOWN_MS } from './engines/event.ts';
+import {
+  extractTerms,
+  hasTerms,
+  termsSummary,
+  transcriptHash,
+  type DealTerms,
+} from './engines/record.ts';
 import {
   audit,
   consumeCredit,
@@ -129,6 +137,8 @@ export interface RuntimeDeps {
     }>;
     verify(reference: string): Promise<Record<string, unknown>>;
   };
+  /** Event: live price for the glasses line (OKX demo ticker). */
+  lastPrice?: () => Promise<number | undefined>;
   /** Trade: place a limit order on the exchange (OKX demo). Returns the exchange order id. */
   placeOrder?: (side: 'buy' | 'sell', px: string, sz: string) => Promise<string>;
   /** Orders at or above this notional (USD) need a deliberate hold on the glasses. */
@@ -170,7 +180,10 @@ export class GlayrRuntime {
   private lastPollAt = 0;
   private refusedShownUntil = 0;
   /** What the ALERT screen is showing: a Guard/Truth card (tap = mark scam) or Watch news (tap = back). */
-  private alertKind: 'guard' | 'watch' = 'guard';
+  private alertKind: 'guard' | 'watch' | 'event' = 'guard';
+  /** Event (P2-1): a listening session the user started with /event on. */
+  private eventListening = false;
+  private lastEventAt = 0;
   /** Last Truth report: reused as STALE (with its age) when the exchange cannot be read. */
   private lastTruth: TruthReport | undefined;
   private readonly d: RuntimeDeps;
@@ -218,6 +231,298 @@ export class GlayrRuntime {
     return s.id;
   }
 
+  // ── Record (P2-2): a spoken or written deal → both parties confirm → signed receipt ────────────────────
+
+  private recording:
+    | {
+        counterparty?: number;
+        texts: string[];
+        startedAt: number;
+        speakers: { self: number; other: number; unknown: number };
+      }
+    | undefined;
+  private pendingRecord:
+    | {
+        terms: DealTerms;
+        summary: string[];
+        evidence: string;
+        counterparty?: number;
+        speakers?: { self: number; other: number; unknown: number };
+      }
+    | undefined;
+
+  private ensureRecordsSchema(): void {
+    this.d.db.exec(`CREATE TABLE IF NOT EXISTS records (
+  id INTEGER PRIMARY KEY,
+  owner_tg INTEGER NOT NULL,
+  counterparty_tg INTEGER,
+  terms_json TEXT NOT NULL,
+  evidence_sha256 TEXT NOT NULL,
+  speakers_json TEXT,
+  owner_confirmed_at INTEGER NOT NULL,
+  counterparty_answered_at INTEGER,
+  status TEXT NOT NULL
+);`);
+  }
+
+  /** /record start [counterparty id]: listen for deal terms (speech-to-text). */
+  startRecording(counterparty?: number): string {
+    if (!this.d.stt)
+      return 'Recording needs speech-to-text (DEEPGRAM_API_KEY). Use /record text … instead.';
+    this.recording = {
+      texts: [],
+      startedAt: this.d.now(),
+      speakers: { self: 0, other: 0, unknown: 0 },
+      ...(counterparty !== undefined ? { counterparty } : {}),
+    };
+    audit(this.d.db, 'record', 'STARTED', { counterparty: counterparty ?? null }, this.d.now());
+    this.refreshMic();
+    this.show({ screen: 'CONFIRM', lines: copy.recording(), mock: false });
+    return 'Recording. Say the amount, asset, price and due time. Double tap on the glasses (or /record stop) to finish.';
+  }
+
+  /** Transcripts during a recording are kept in memory only, never stored or logged. */
+  private recordHeard(text: string, roles: { self: number; other: number; unknown: number }): void {
+    const r = this.recording;
+    if (!r) return;
+    r.texts.push(text);
+    // Speaker attribution per statement (majority of its audio frames); it helps, it does not prove identity.
+    const who =
+      roles.self > roles.other && roles.self >= roles.unknown
+        ? 'self'
+        : roles.other > roles.self && roles.other >= roles.unknown
+          ? 'other'
+          : 'unknown';
+    r.speakers[who]++;
+  }
+
+  /** /record stop (or double tap): extract the terms and ask the wearer to confirm with a hold. */
+  stopRecording(): string {
+    const r = this.recording;
+    if (!r) return 'Not recording.';
+    this.recording = undefined;
+    this.refreshMic();
+    return this.proposeRecord(r.texts.join(' '), r.counterparty, r.speakers);
+  }
+
+  /** /record text <counterparty id> <terms>: the written path. */
+  recordFromText(text: string, counterparty?: number): string {
+    return this.proposeRecord(text, counterparty);
+  }
+
+  private proposeRecord(
+    text: string,
+    counterparty?: number,
+    speakers?: { self: number; other: number; unknown: number },
+  ): string {
+    const terms = extractTerms(text);
+    if (!hasTerms(terms)) {
+      this.show(this.homeScreen());
+      return 'No deal terms found (amount with an asset, or a price). Nothing recorded.';
+    }
+    const summary = termsSummary(terms);
+    this.pendingRecord = {
+      terms,
+      summary,
+      evidence: transcriptHash(text),
+      ...(counterparty !== undefined ? { counterparty } : {}),
+      ...(speakers ? { speakers } : {}),
+    };
+    this.show({ screen: 'CONFIRM', lines: copy.recordConfirm(summary), mock: false });
+    return [
+      'Terms found:',
+      ...summary.map((s) => `• ${s}`),
+      'Hold on the glasses to confirm (double tap to drop).',
+    ].join('\n');
+  }
+
+  /** Hold on the record confirmation: the wearer agrees; the counterparty is asked next. */
+  private async confirmRecordByOwner(): Promise<void> {
+    const p = this.pendingRecord;
+    if (!p || this.ownerTgId === undefined) return;
+    this.pendingRecord = undefined;
+    this.ensureRecordsSchema();
+    const now = this.d.now();
+    const id = Number(
+      this.d.db
+        .prepare(
+          'INSERT INTO records (owner_tg, counterparty_tg, terms_json, evidence_sha256, speakers_json, owner_confirmed_at, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .run(
+          this.ownerTgId,
+          p.counterparty ?? null,
+          JSON.stringify(p.terms),
+          p.evidence,
+          p.speakers ? JSON.stringify(p.speakers) : null,
+          now,
+          p.counterparty !== undefined ? 'AWAITING_COUNTERPARTY' : 'CONFIRMED',
+        ).lastInsertRowid,
+    );
+    audit(this.d.db, 'record', 'OWNER_CONFIRMED', { id }, now);
+    this.show({
+      screen: 'CONFIRM',
+      lines: [
+        'RECORD CONFIRMED',
+        `Deal #${id}`,
+        p.counterparty ? 'Waiting for the other side' : 'Receipt sent',
+      ],
+      mock: false,
+    });
+    if (p.counterparty === undefined) {
+      this.notifyOwner(this.recordReceiptText(id, p.terms, p.evidence, now, undefined, p.speakers));
+      return;
+    }
+    await this.d.notifier
+      .send(
+        p.counterparty,
+        [
+          `🤝 Glayr Record: deal #${id} needs your confirmation`,
+          ...p.summary.map((s) => `• ${s}`),
+          `Reply /confirm ${id} if these are the terms you agreed, or /reject ${id}.`,
+        ].join('\n'),
+      )
+      .catch(() =>
+        this.notifyOwner(
+          'The other side has not started the Glayr bot, so they could not be asked.',
+        ),
+      );
+    this.notifyOwner(`Deal #${id} confirmed by you. Waiting for the other side to /confirm ${id}.`);
+  }
+
+  /** The counterparty's /confirm or /reject. */
+  answerRecord(fromTgId: number, id: number, yes: boolean): string {
+    this.ensureRecordsSchema();
+    const row = this.d.db
+      .prepare(
+        'SELECT owner_tg o, counterparty_tg c, terms_json t, evidence_sha256 e, speakers_json sp, owner_confirmed_at oc, status s FROM records WHERE id = ?',
+      )
+      .get(id) as
+      | {
+          o: number;
+          c: number | null;
+          t: string;
+          e: string;
+          sp: string | null;
+          oc: number;
+          s: string;
+        }
+      | undefined;
+    if (!row || row.c !== fromTgId) return 'No such deal waiting for you.';
+    if (row.s !== 'AWAITING_COUNTERPARTY') return 'This deal was already answered.';
+    const now = this.d.now();
+    this.d.db
+      .prepare('UPDATE records SET status = ?, counterparty_answered_at = ? WHERE id = ?')
+      .run(yes ? 'CONFIRMED' : 'REJECTED', now, id);
+    audit(
+      this.d.db,
+      'record',
+      yes ? 'COUNTERPARTY_CONFIRMED' : 'COUNTERPARTY_REJECTED',
+      { id },
+      now,
+    );
+    if (!yes) {
+      void this.d.notifier
+        .send(row.o, `Deal #${id} was rejected by the other side. No receipt issued.`)
+        .catch(() => undefined);
+      return `You rejected deal #${id}.`;
+    }
+    const terms = JSON.parse(row.t) as DealTerms;
+    const speakers = row.sp
+      ? (JSON.parse(row.sp) as { self: number; other: number; unknown: number })
+      : undefined;
+    const text = this.recordReceiptText(id, terms, row.e, row.oc, now, speakers);
+    void this.d.notifier.send(row.o, text).catch(() => undefined);
+    return text;
+  }
+
+  private recordReceiptText(
+    id: number,
+    terms: DealTerms,
+    evidence: string,
+    ownerAt: number,
+    otherAt: number | undefined,
+    speakers?: { self: number; other: number; unknown: number },
+  ): string {
+    return this.signed(
+      [
+        `🤝 Glayr Record · deal #${id}`,
+        ...termsSummary(terms).map((s) => `• ${s}`),
+        `• confirmed by the wearer at ${new Date(ownerAt).toISOString()}`,
+        ...(otherAt !== undefined
+          ? [`• confirmed by the other side at ${new Date(otherAt).toISOString()}`]
+          : []),
+        `• transcript SHA-256 ${evidence.slice(0, 16)}… (the transcript itself is not stored)`,
+        ...(speakers
+          ? [
+              `• statements: ${speakers.self} by the wearer, ${speakers.other} by another voice, ${speakers.unknown} unattributed`,
+            ]
+          : []),
+        'Speaker attribution helps identify statements; it does not prove identity or consent.',
+      ].join('\n'),
+      'record',
+      {
+        id,
+        terms,
+        evidenceSha256: evidence,
+        ownerConfirmedAt: ownerAt,
+        counterpartyConfirmedAt: otherAt ?? null,
+        speakers: speakers ?? null,
+      },
+    );
+  }
+
+  // ── Event (P2-1): market-moving terms heard during a listening session ───────────────────────────────
+
+  /** /event on|off. Listening needs speech-to-text; the mic follows. */
+  setEventListening(on: boolean): string {
+    if (on && !this.d.stt) return 'Event needs speech-to-text (DEEPGRAM_API_KEY) to listen.';
+    this.eventListening = on;
+    audit(
+      this.d.db,
+      `tg:${this.ownerTgId ?? 'unknown'}`,
+      on ? 'EVENT_ON' : 'EVENT_OFF',
+      {},
+      this.d.now(),
+    );
+    this.refreshMic();
+    return on
+      ? 'Event listening on. If a market-moving topic is announced while Trade is armed, Glayr pauses entry orders, keeps your stops and asks you to re-arm.'
+      : 'Event listening off.';
+  }
+
+  /** Heard a market-moving term: show it with the live price; while ARMED, pause entries and require a re-arm. */
+  async onMarketEvent(terms: string[]): Promise<void> {
+    const now = this.d.now();
+    const price = await this.d.lastPrice?.().catch(() => undefined);
+    const asset = this.d.trade.status().asset.split('-')[0] ?? 'BTC';
+    const armed = this.d.trade.status().state === 'ARMED';
+    let cancelled = 0;
+    if (armed) {
+      const r = await this.d.trade.kill(); // cancels entry orders only; protective stops stay; timer off
+      cancelled = r.cancelled;
+    }
+    audit(this.d.db, 'event', 'MARKET_EVENT', { terms, armed, cancelled }, now);
+    this.alertKind = 'event';
+    this.show({
+      screen: 'ALERT',
+      lines: copy.marketEvent(terms[0]!, asset, price, armed ? cancelled : undefined),
+      mock: false,
+    });
+    this.notifyOwner(
+      this.signed(
+        [
+          `📢 Glayr Event: "${terms.join('", "')}" heard${price !== undefined ? ` · ${asset} ${price.toLocaleString('en-US')}` : ''}`,
+          armed
+            ? `Trade paused: ${cancelled} entry order(s) cancelled, protective stops kept. Hold on the glasses or /arm to re-arm.`
+            : 'Trade was not armed: nothing changed.',
+          'Glayr does not predict direction.',
+        ].join('\n'),
+        'market_event',
+        { terms, armed, cancelled, price: price ?? null },
+      ),
+    );
+  }
+
   // ── Voice: spoken SOS code word (P1-4) ───────────────────────────────────────────────────────────────
 
   private stt: { stream: SttStream; lastAudioAt: number } | undefined;
@@ -226,6 +531,7 @@ export class GlayrRuntime {
   /** The mic is on only when speech-to-text is configured and the owner has a code word. */
   micWanted(): boolean {
     if (!this.d.stt || this.ownerTgId === undefined) return false;
+    if (this.eventListening || this.recording) return true;
     const row = this.d.db
       .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
       .get(this.ownerTgId) as { h: string | null } | undefined;
@@ -264,6 +570,14 @@ export class GlayrRuntime {
     const roles = this.roles;
     this.roles = { self: 0, other: 0, unknown: 0 };
     if (this.ownerTgId === undefined) return;
+    if (this.recording) this.recordHeard(text, roles);
+    if (this.eventListening) {
+      const terms = detectEventTerms(text);
+      if (terms.length > 0 && this.d.now() - this.lastEventAt >= EVENT_COOLDOWN_MS) {
+        this.lastEventAt = this.d.now();
+        await this.onMarketEvent(terms);
+      }
+    }
     const row = this.d.db
       .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
       .get(this.ownerTgId) as { h: string | null } | undefined;
@@ -1465,6 +1779,12 @@ export class GlayrRuntime {
           if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
           break;
         }
+        if (this.alertKind === 'event') {
+          if (isHold && this.d.trade.status().state === 'DISARMED')
+            this.notifyOwner(await this.arm());
+          else if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
+          break;
+        }
         if (action === 'tap' && this.lastAlert) {
           audit(
             this.d.db,
@@ -1498,6 +1818,20 @@ export class GlayrRuntime {
         } else if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
         break;
       case 'CONFIRM': {
+        // Record: double tap stops a recording; on the terms card a hold confirms, a double tap drops them.
+        if (this.recording && action === 'double_tap') {
+          this.notifyOwner(this.stopRecording());
+          break;
+        }
+        if (this.pendingRecord) {
+          if (isHold) await this.confirmRecordByOwner();
+          else if (action === 'double_tap') {
+            this.pendingRecord = undefined;
+            audit(this.d.db, 'record', 'DROPPED', {}, now);
+            this.show(this.homeScreen());
+          }
+          break;
+        }
         const p = this.pendingOrder;
         if (p && isHold) {
           this.pendingOrder = undefined;

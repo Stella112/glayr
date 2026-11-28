@@ -897,3 +897,92 @@ describe('safe reply draft (Guard)', () => {
     // A harmless forward does not replace the last alert, so check a fresh runtime instead.
   });
 });
+
+describe('Event and Record (P2)', () => {
+  const COUNTER = 3003;
+  let store: ReceiptStore;
+  beforeEach(() => {
+    store = new ReceiptStore(
+      db,
+      Buffer.from('66'.repeat(32), 'hex'),
+      generateKeyPairSync('ed25519').privateKey,
+    );
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      stt: () => ({ send: () => {}, close: () => {} }),
+      lastPrice: async () => 60_123,
+      receipts: store,
+    });
+  });
+
+  it('Event while armed: entries paused, stops kept, re-arm needed; cooldown stops repeats', async () => {
+    const id = pairedSession();
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    await rt.arm();
+    expect(rt.setEventListening(true)).toMatch(/Event listening on/);
+    expect(glasses.filter((g) => g.msg.type === 'mic').at(-1)!.msg).toEqual({
+      type: 'mic',
+      on: true,
+    });
+    await rt.onTranscript('Breaking: the Fed announces a surprise rate cut');
+    expect(lastScreen()!.lines).toEqual([
+      'EVENT · rate cut',
+      'BTC 60,123',
+      'Paused · 2 orders off',
+      'Stops kept · Hold: re-arm',
+    ]);
+    expect(ex.open).toBe(0);
+    expect(sent.at(-1)!.text).toMatch(/Glayr Event: "rate cut", "Fed" heard/);
+    const n = sent.length;
+    await rt.onTranscript('again, the rate cut');
+    expect(sent.length).toBe(n); // within the cooldown
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(sent.at(-1)!.text).toMatch(/^ARMED/);
+  });
+
+  it('Record (written): wearer confirms with a hold, counterparty confirms, both get the signed receipt', async () => {
+    const id = pairedSession();
+    expect(
+      rt.recordFromText('I sell you 25 USDT at 1,580 naira per USDT, by tomorrow 5pm', COUNTER),
+    ).toMatch(/25 USDT/);
+    expect(lastScreen()!.lines[0]).toBe('RECORD · confirm terms');
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    await new Promise((r) => setTimeout(r, 0));
+    const ask = sent.find((s) => s.to === COUNTER)!;
+    const dealId = Number(/deal #(\d+)/.exec(ask.text)![1]);
+    expect(ask.text).toMatch(new RegExp(`/confirm ${dealId}`));
+    expect(rt.answerRecord(9999, dealId, true)).toMatch(/No such deal/);
+    const counterText = rt.answerRecord(COUNTER, dealId, true);
+    expect(counterText).toMatch(/confirmed by the other side/);
+    const m = /verify\/(\d+)\?sig=([0-9a-f]{64})/.exec(counterText)!;
+    expect(store.verify(Number(m[1]), m[2])).toMatchObject({ valid: true, kind: 'record' });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent.filter((s) => s.to === OWNER).at(-1)!.text).toMatch(/Glayr Record · deal/);
+    expect(rt.answerRecord(COUNTER, dealId, true)).toMatch(/already answered/);
+  });
+
+  it('Record: no terms → nothing recorded; double tap drops proposed terms', async () => {
+    const id = pairedSession();
+    expect(rt.recordFromText('see you later then', COUNTER)).toMatch(/No deal terms/);
+    rt.recordFromText('0.5 BTC for 30,000 USDT', undefined);
+    await rt.input(id, 'double_tap');
+    expect(lastScreen()!.screen).toBe('HOME');
+  });
+});
