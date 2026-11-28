@@ -40,8 +40,24 @@ describe('Meet state', () => {
   it('payment from another wallet → WRONG_SENDER', () => {
     expect(observeMeet(s0, [tx({ from: OTHER })], 200n)).toMatchObject({ state: 'WRONG_SENDER' });
   });
-  it('right sender, wrong amount → WRONG_AMOUNT', () => {
-    expect(observeMeet(s0, [tx({ value: 20_000_000n })], 200n).state).toBe('WRONG_AMOUNT');
+  it('right sender, too little → PARTIAL with the amount still owed', () => {
+    expect(observeMeet(s0, [tx({ value: 20_000_000n })], 200n)).toMatchObject({
+      state: 'PARTIAL',
+      paid: 20_000_000n,
+      outstanding: 5_000_000n,
+    });
+  });
+  it('paid in two parts → final once the completing part has the confirmations', () => {
+    const parts = [
+      tx({ value: 20_000_000n, blockNumber: 101n }),
+      tx({ value: 5_000_000n, blockNumber: 110n }),
+    ];
+    expect(observeMeet(s0, parts, 115n)).toMatchObject({ state: 'NOT_FINAL', confirmations: 6 });
+    expect(observeMeet(s0, parts, 121n)).toMatchObject({
+      state: 'FINAL',
+      paid: 25_000_000n,
+      outstanding: 0n,
+    });
   });
   it('a correct payment wins over an earlier wrong one', () => {
     const s = observeMeet(

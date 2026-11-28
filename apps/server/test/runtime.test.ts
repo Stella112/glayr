@@ -986,3 +986,42 @@ describe('Event and Record (P2)', () => {
     expect(lastScreen()!.screen).toBe('HOME');
   });
 });
+
+describe('Meet: spoken price vs market', () => {
+  it('warns when a spoken BTC price is more than 3% off the OKX ticker', async () => {
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      stt: () => ({ send: () => {}, close: () => {} }),
+      lastPrice: async () => 60_000,
+    });
+    pairedSession();
+    rt.startMeet(
+      25_000_000n,
+      '0x1111111111111111111111111111111111111111',
+      '0x3333333333333333333333333333333333333333',
+      1n,
+      12,
+    );
+    await rt.onTranscript('ok so it is 59,000 dollars per bitcoin');
+    expect(lastScreen()!.lines[0]).toBe('MEET · 25 tUSDT'); // within 3 %: the meet screen stays
+    await rt.onTranscript('fine, 50,000 USDT per BTC then');
+    expect(lastScreen()!.lines).toEqual([
+      'MEET · price check',
+      'Said 50,000 per BTC',
+      'Market 60,000 (-16.7%)',
+      'Double tap: back',
+    ]);
+  });
+});

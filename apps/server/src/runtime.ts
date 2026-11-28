@@ -7,6 +7,7 @@
  */
 import { randomBytes, randomInt } from 'node:crypto';
 import {
+  clip,
   copy,
   maskName,
   type InputAction,
@@ -471,6 +472,34 @@ export class GlayrRuntime {
     );
   }
 
+  /**
+   * Meet: a BTC price spoken in USD/USDT is compared with the live OKX ticker (the one market Glayr reads from a
+   * verified source). More than 3 % away → a glasses warning. Glayr does not say what to do; it shows the gap.
+   */
+  private async checkSpokenPrice(text: string): Promise<void> {
+    const p = extractTerms(text).price;
+    if (!p || p.per !== 'BTC' || !/^\d+(\.\d+)?( (USD|USDT))?$/.test(p.value)) return;
+    const spoken = Number(p.value.split(' ')[0]);
+    const market = await this.d.lastPrice?.().catch(() => undefined);
+    if (!(spoken > 0) || market === undefined || !(market > 0)) return;
+    const diffPct = ((spoken - market) / market) * 100;
+    audit(this.d.db, 'meet', 'SPOKEN_PRICE', { diffPct: Number(diffPct.toFixed(2)) }, this.d.now());
+    if (Math.abs(diffPct) < 3) return;
+    const lines: Lines = [
+      'MEET · price check',
+      clip(`Said ${spoken.toLocaleString('en-US')} per BTC`, 32),
+      clip(
+        `Market ${market.toLocaleString('en-US')} (${diffPct > 0 ? '+' : ''}${diffPct.toFixed(1)}%)`,
+        32,
+      ),
+      'Double tap: back',
+    ];
+    this.show({ screen: 'MEET', lines, mock: false });
+    this.notifyOwner(
+      `Price check: ${spoken.toLocaleString('en-US')} per BTC was said; OKX shows ${market.toLocaleString('en-US')} (${diffPct.toFixed(1)}% difference).`,
+    );
+  }
+
   // ── Event (P2-1): market-moving terms heard during a listening session ───────────────────────────────
 
   /** /event on|off. Listening needs speech-to-text; the mic follows. */
@@ -571,6 +600,7 @@ export class GlayrRuntime {
     this.roles = { self: 0, other: 0, unknown: 0 };
     if (this.ownerTgId === undefined) return;
     if (this.recording) this.recordHeard(text, roles);
+    if (this.activeMeet()) await this.checkSpokenPrice(text);
     if (this.eventListening) {
       const terms = detectEventTerms(text);
       if (terms.length > 0 && this.d.now() - this.lastEventAt >= EVENT_COOLDOWN_MS) {
@@ -1586,6 +1616,7 @@ export class GlayrRuntime {
         NOT_FINAL: 'Payment seen on BSC testnet. Not final yet: wait before handing anything over.',
         FINAL: `Payment final on BSC testnet: ${formatTokenAmount(next.amount)} tUSDT from the agreed address.`,
         WRONG_SENDER: 'A payment arrived from a DIFFERENT address than agreed. Do not hand over.',
+        PARTIAL: `Part of the payment arrived from the agreed address: ${formatTokenAmount(next.outstanding ?? 0n)} tUSDT still owed. Do not hand over yet.`,
         WRONG_AMOUNT:
           'A payment arrived from the agreed address but for the WRONG amount. Do not hand over.',
       };
@@ -1619,12 +1650,17 @@ export class GlayrRuntime {
             confirmations: s.confirmations ?? 0,
             required: s.required,
           })
-        : s.state === 'WRONG_AMOUNT'
+        : s.state === 'PARTIAL'
           ? copy.meet(amount, from, {
-              state: 'WRONG_AMOUNT',
-              got: formatTokenAmount(s.other?.value ?? 0n),
+              state: 'PARTIAL',
+              owed: formatTokenAmount(s.outstanding ?? 0n),
             })
-          : copy.meet(amount, from, { state: s.state });
+          : s.state === 'WRONG_AMOUNT'
+            ? copy.meet(amount, from, {
+                state: 'WRONG_AMOUNT',
+                got: formatTokenAmount(s.other?.value ?? 0n),
+              })
+            : copy.meet(amount, from, { state: s.state });
     this.show({ screen: 'MEET', lines, mock: false });
   }
 

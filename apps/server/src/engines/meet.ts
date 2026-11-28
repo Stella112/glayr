@@ -3,7 +3,15 @@
  * "Arrived · final · right sender" only when a transfer of the exact amount, from the agreed address, has
  * MEET_CONFIRMATIONS blocks on top. Pure logic: the chain reading happens in @glayr/adapters (BscTestnetReader).
  */
-export type MeetState = 'WAITING' | 'NOT_FINAL' | 'FINAL' | 'WRONG_SENDER' | 'WRONG_AMOUNT';
+export type MeetState =
+  | 'WAITING'
+  | 'NOT_FINAL'
+  | 'FINAL'
+  | 'WRONG_SENDER'
+  /** Part of the amount arrived from the agreed address; `outstanding` is still owed. */
+  | 'PARTIAL'
+  /** Kept for older screens; observeMeet now reports underpayment as PARTIAL. */
+  | 'WRONG_AMOUNT';
 
 export interface SeenTransfer {
   from: string;
@@ -23,6 +31,9 @@ export interface MeetSession {
   match?: SeenTransfer;
   confirmations?: number;
   other?: SeenTransfer; // a transfer that did not qualify (wrong sender / amount)
+  /** Total received from the agreed address so far, and what is still owed. */
+  paid?: bigint;
+  outstanding?: bigint;
 }
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -68,18 +79,29 @@ export function observeMeet(
   head: bigint,
 ): MeetSession {
   const mine = transfers.filter((t) => same(t.to, s.to) && t.blockNumber >= s.startBlock);
-  const right = mine.find((t) => same(t.from, s.expectedFrom) && t.value === s.amount);
-  if (right) {
-    const confirmations = Number(head - right.blockNumber + 1n);
-    return {
-      ...s,
-      match: right,
-      confirmations: Math.max(0, confirmations),
-      state: confirmations >= s.required ? 'FINAL' : 'NOT_FINAL',
-    };
+  // Payments from the agreed address, in chain order: they may come in parts.
+  const fromRight = mine
+    .filter((t) => same(t.from, s.expectedFrom))
+    .sort((a, b) => (a.blockNumber < b.blockNumber ? -1 : a.blockNumber > b.blockNumber ? 1 : 0));
+  let paid = 0n;
+  for (const t of fromRight) {
+    paid += t.value;
+    if (paid >= s.amount) {
+      // Final when the transfer that completed the amount has enough blocks on top.
+      const confirmations = Math.max(0, Number(head - t.blockNumber + 1n));
+      return {
+        ...s,
+        match: t,
+        paid,
+        outstanding: 0n,
+        confirmations,
+        state: confirmations >= s.required ? 'FINAL' : 'NOT_FINAL',
+      };
+    }
   }
-  const fromRight = mine.find((t) => same(t.from, s.expectedFrom));
-  if (fromRight) return { ...s, other: fromRight, state: 'WRONG_AMOUNT' };
+  if (paid > 0n) {
+    return { ...s, other: fromRight.at(-1)!, paid, outstanding: s.amount - paid, state: 'PARTIAL' };
+  }
   const anyOther = mine[0];
   if (anyOther) return { ...s, other: anyOther, state: 'WRONG_SENDER' };
   return { ...s, state: 'WAITING' };

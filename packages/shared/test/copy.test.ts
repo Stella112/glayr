@@ -50,6 +50,7 @@ const screens: Record<string, readonly string[]> = {
   }),
   meetFinal: copy.meet('25', '0x1111…2222', { state: 'FINAL' }),
   meetWrongSender: copy.meet('25', '0x1111…2222', { state: 'WRONG_SENDER' }),
+  meetPartial: copy.meet('25', '0x1111…2222', { state: 'PARTIAL', owed: '999999999999.99' }),
   meetWrongAmount: copy.meet('25', '0x1111…2222', { state: 'WRONG_AMOUNT', got: '999999999.99' }),
   guardWithTruth: copy.guardWithTruth('Telegram Wallet', 'Glayr found no pending withdrawal', true),
   truthUnknown: copy.truthUnknown(),

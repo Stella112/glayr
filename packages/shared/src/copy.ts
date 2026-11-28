@@ -153,7 +153,8 @@ export const copy = {
       | { state: 'NOT_FINAL'; confirmations: number; required: number }
       | { state: 'FINAL' }
       | { state: 'WRONG_SENDER' }
-      | { state: 'WRONG_AMOUNT'; got: string },
+      | { state: 'WRONG_AMOUNT'; got: string }
+      | { state: 'PARTIAL'; owed: string },
   ): Lines => {
     const head = clip(`MEET · ${amount} tUSDT`, MAX_CHARS);
     switch (s.state) {
@@ -170,6 +171,13 @@ export const copy = {
         return [head, 'Arrived · final · right sender', 'OK to hand over', 'BSC testnet'];
       case 'WRONG_SENDER':
         return [head, 'Wrong sender', clip(`Expected ${from}`, MAX_CHARS), 'BSC testnet'];
+      case 'PARTIAL':
+        return [
+          head,
+          'Part paid',
+          clip(`${s.owed} tUSDT still owed`, MAX_CHARS),
+          "Don't hand over yet",
+        ];
       case 'WRONG_AMOUNT':
         return [
           head,
