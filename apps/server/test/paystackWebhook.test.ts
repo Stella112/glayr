@@ -31,7 +31,9 @@ describe('parseChargeSuccess', () => {
   });
 
   it('bank transfer → real sender_name and narration', () => {
-    const c = parseChargeSuccess(sample({}, { sender_name: 'ADA C OKAFOR', narration: 'NIP: ADA C OKAFOR 123' }))!;
+    const c = parseChargeSuccess(
+      sample({}, { sender_name: 'ADA C OKAFOR', narration: 'NIP: ADA C OKAFOR 123' }),
+    )!;
     expect(c.senderName).toBe('ADA C OKAFOR');
     expect(c.senderNameIsMock).toBe(false);
     expect(c.narration).toBe('NIP: ADA C OKAFOR 123');
