@@ -177,9 +177,15 @@ const lastRun = lastWatchRun(db);
 if (!lastRun || Date.now() - lastRun.ts > DAY_MS - 3600_000) void runWatch();
 const watchTimer = setInterval(() => void runWatch(), DAY_MS);
 
-bot.start({ drop_pending_updates: false }).catch((e: unknown) => {
-  console.error('[glayr] bot stopped:', (e as Error).message);
-});
+// chat_member must be listed explicitly to be delivered (Bot API 10.5, getUpdates allowed_updates).
+bot
+  .start({
+    drop_pending_updates: false,
+    allowed_updates: ['message', 'callback_query', 'chat_member', 'my_chat_member'],
+  })
+  .catch((e: unknown) => {
+    console.error('[glayr] bot stopped:', (e as Error).message);
+  });
 console.log('[glayr] Telegram bot polling');
 
 async function shutdown(sig: string): Promise<void> {

@@ -8,6 +8,7 @@
 import { Bot, InlineKeyboard } from 'grammy';
 import type { MessageOrigin } from 'grammy/types';
 import { setTrustedContact, upsertUser, type DB } from './db.ts';
+import { registerShield } from './shieldBot.ts';
 import type { GuardInput } from './engines/guard.ts';
 import type { GlayrRuntime, Notifier } from './runtime.ts';
 
@@ -165,6 +166,7 @@ export function createBot(
   });
 
   bot.on('message:forward_origin', async (ctx) => {
+    if (ctx.chat.type !== 'private') return; // Guard reads forwards sent to the bot, never group traffic
     const deny = ownerOnly(ctx.from?.id);
     if (deny) return void (await ctx.reply(deny));
     const text = ctx.message.text ?? ctx.message.caption ?? '';
@@ -179,6 +181,15 @@ export function createBot(
       ...(sender ? { sender } : {}),
     });
     await ctx.reply(reply);
+  });
+
+  registerShield(bot, {
+    db,
+    now: Date.now,
+    notifyOwner: (text) => {
+      const owner = runtime.owner();
+      if (owner !== undefined) void notifier.send(owner, text).catch(() => undefined);
+    },
   });
 
   bot.catch((err) => {
