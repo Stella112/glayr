@@ -31,7 +31,13 @@ export const ALLOWED_HOSTS = {
   ],
   bybit: ['api-testnet.bybit.com'],
   paystack: ['api.paystack.co'],
-  bsc: ['data-seed-prebsc-1-s1.bnbchain.org'],
+  // VERIFIED: docs.bnbchain.org json-rpc-endpoint, "BSC Testnet (ChainID 0x61, 97)"; eth_chainId → 0x61 checked
+  bsc: [
+    'bsc-testnet-dataseed.bnbchain.org',
+    'bsc-testnet.bnbchain.org',
+    'bsc-prebsc-dataseed.bnbchain.org',
+    'data-seed-prebsc-1-s1.bnbchain.org',
+  ],
   telegram: ['api.telegram.org'],
   deepgram: ['api.deepgram.com'],
   feeds: ['raw.githubusercontent.com'],

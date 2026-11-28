@@ -176,3 +176,16 @@ describe('parseHexKey32', () => {
     }
   });
 });
+
+describe('BSC testnet RPC allowlist', () => {
+  it.each([
+    'https://bsc-testnet-dataseed.bnbchain.org',
+    'https://bsc-testnet.bnbchain.org',
+    'https://bsc-prebsc-dataseed.bnbchain.org',
+  ])('allows the documented testnet endpoint %s', (u) => {
+    expect(() => assertAllowedUrl(u, 'bsc')).not.toThrow();
+  });
+  it('still refuses mainnet', () => {
+    expect(() => assertAllowedUrl('https://bsc-dataseed.bnbchain.org', 'bsc')).toThrow(SafetyError);
+  });
+});
