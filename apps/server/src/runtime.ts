@@ -373,6 +373,11 @@ export class GlayrRuntime {
     return this.ownerTgId;
   }
 
+  /** Guard lists for other screeners (Shield in groups). */
+  guardContext(): GuardContext {
+    return this.d.guardCtx;
+  }
+
   isOwner(tgUserId: number): boolean {
     return this.ownerTgId === tgUserId;
   }

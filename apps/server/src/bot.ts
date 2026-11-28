@@ -24,6 +24,7 @@ const HELP = [
   '/kill — cancel all open demo orders now',
   '/contact — set your trusted contact for SOS',
   '/official — verified official accounts (by Telegram id) Guard trusts',
+  'In groups (bot as admin): lookalike admins and scam messages are flagged; reply /check to any message',
   '/p2p 250000 Ada Okafor — open a demo P2P order [Bybit P2P: MOCK]',
   '/meet 25 0xSender… — wait for a tUSDT payment on BSC testnet',
   '/order buy 0.001 45000 — OKX demo limit order (large ones need a hold on the glasses)',
@@ -243,6 +244,7 @@ export function createBot(
   registerShield(bot, {
     db,
     now: Date.now,
+    guardCtx: () => runtime.guardContext(),
     notifyOwner: (text) => {
       const owner = runtime.owner();
       if (owner !== undefined) void notifier.send(owner, text).catch(() => undefined);

@@ -70,3 +70,53 @@ export function parseShieldCallback(
   if (!m) return undefined;
   return { action: m[1] === 'b' ? 'ban' : 'ignore', chatId: Number(m[2]), userId: Number(m[3]) };
 }
+
+export interface GroupScreen {
+  flag: boolean;
+  risk: 'LOW' | 'MEDIUM' | 'HIGH';
+  reasons: string[];
+  impersonation?: Impersonation;
+}
+
+const MONEY_OR_STAFF = new Set([
+  'STAFF_CLAIM',
+  'SECRET_REQUEST',
+  'URGENCY_MONEY',
+  'BLOCKLISTED_LINK',
+  'REMOTE_ACCESS',
+  'OFFICIAL_ID_MISMATCH',
+]);
+
+/**
+ * A message posted in a group (P1-3): flag it when the sender imitates an admin, or Guard rates it HIGH, or MEDIUM
+ * with a money / staff / secret signal. Admins are never flagged. Pure: Guard and admins are passed in.
+ */
+export function screenGroupMessage(
+  text: string,
+  sender: Person,
+  admins: readonly Person[],
+  guard: (input: {
+    text: string;
+    forwardedPrivateDm: boolean;
+    sender: { username?: string; displayName?: string; userId?: number };
+  }) => { risk: 'LOW' | 'MEDIUM' | 'HIGH'; codes: string[]; reasons: string[] },
+): GroupScreen {
+  if (admins.some((a) => a.id === sender.id) || sender.isBot)
+    return { flag: false, risk: 'LOW', reasons: [] };
+  const imp = findImpersonation(sender, admins);
+  const g = guard({
+    text,
+    forwardedPrivateDm: false,
+    sender: {
+      ...(sender.username ? { username: sender.username } : {}),
+      displayName: [sender.firstName, sender.lastName].filter(Boolean).join(' '),
+      userId: sender.id,
+    },
+  });
+  const reasons = [...(imp ? [`Name looks like admin (${imp.how})`] : []), ...g.reasons];
+  const flag =
+    Boolean(imp) ||
+    g.risk === 'HIGH' ||
+    (g.risk === 'MEDIUM' && g.codes.some((c) => MONEY_OR_STAFF.has(c)));
+  return { flag, risk: imp ? 'HIGH' : g.risk, reasons, ...(imp ? { impersonation: imp } : {}) };
+}

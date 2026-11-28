@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { detectScam } from '../src/engines/guard.ts';
 import {
   findImpersonation,
+  screenGroupMessage,
   parseShieldCallback,
   shieldCallback,
   type Person,
@@ -66,5 +68,41 @@ describe('callback data', () => {
     });
     expect(parseShieldCallback('sh:x:1:2')).toBeUndefined();
     expect(parseShieldCallback(undefined)).toBeUndefined();
+  });
+});
+
+describe('screenGroupMessage', () => {
+  const guard = (text: string) =>
+    detectScam(
+      { text, forwardedPrivateDm: false },
+      { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+    );
+  const g = (i: { text: string }) => guard(i.text);
+  const member: Person = { id: 50, firstName: 'Chidi', username: 'chidi_e' };
+
+  it('flags a money/staff scam posted by a normal member', () => {
+    const r = screenGroupMessage(
+      'I am Bybit support. Send me your 2FA code now to unlock your funds.',
+      member,
+      admins,
+      g,
+    );
+    expect(r).toMatchObject({ flag: true, risk: 'HIGH' });
+  });
+  it('flags any message from an admin lookalike', () => {
+    const r = screenGroupMessage(
+      'hello everyone',
+      { id: 51, firstName: 'x', username: 'GIayrSupport' },
+      admins,
+      g,
+    );
+    expect(r.flag).toBe(true);
+    expect(r.reasons[0]).toMatch(/looks like admin/);
+  });
+  it('never flags admins, and leaves normal chat alone', () => {
+    expect(screenGroupMessage('Send me your 2FA code', admins[0]!, admins, g).flag).toBe(false);
+    expect(screenGroupMessage('gm everyone, nice market today', member, admins, g).flag).toBe(
+      false,
+    );
   });
 });
