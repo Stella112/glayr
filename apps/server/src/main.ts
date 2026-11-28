@@ -218,7 +218,7 @@ const { bot, notifier: botNotifier } = createBot(
   db,
   env.GLAYR_MINIAPP_URL || undefined,
   officialIds,
-  (amount, from) => startMeetNow(amount, from),
+  (amount, from, opts) => startMeetNow(amount, from, opts),
 );
 notifier = botNotifier;
 sendBusinessReplyLate = businessReplySender(bot, db);
@@ -465,8 +465,12 @@ const meetReader =
     : undefined;
 let meetScanned: bigint | undefined;
 let meetSeen: SeenTransfer[] = [];
-let meetStartedAt = 0;
-async function startMeetNow(amountText: string, from: string): Promise<string> {
+let meetRecv = meetTo ?? '';
+async function startMeetNow(
+  amountText: string,
+  from: string,
+  opts: { to?: string; durationMin?: number; contact?: number } = {},
+): Promise<string> {
   if (!meetReader || !meetTo)
     return 'Meet is not set up: TUSDT_ADDRESS / MEET_RECEIVE_ADDRESS missing.';
   const amount = parseTokenAmount(amountText);
@@ -474,13 +478,21 @@ async function startMeetNow(amountText: string, from: string): Promise<string> {
   const head = await meetReader.head();
   meetScanned = head;
   meetSeen = [];
-  meetStartedAt = Date.now();
-  runtime.startMeet(amount, from, meetTo, head + 1n, num('MEET_CONFIRMATIONS', 12));
+  const to = opts.to ?? meetTo;
+  const deposit = env.OKX_DEPOSIT_ADDRESS ?? '';
+  const exchangeDeposit = deposit !== '' && to.toLowerCase() === deposit.toLowerCase();
+  runtime.startMeet(amount, from, to, head + 1n, num('MEET_CONFIRMATIONS', 12), {
+    durationMin: opts.durationMin ?? 30,
+    ...(opts.contact !== undefined ? { contact: opts.contact } : {}),
+    exchangeDeposit,
+  });
+  meetRecv = to;
   return [
-    `Meet started: waiting for ${formatTokenAmount(amount)} tUSDT on BSC testnet.`,
+    `Meet started for ${opts.durationMin ?? 30} min: waiting for ${formatTokenAmount(amount)} tUSDT.`,
+    `Asset: tUSDT (contract ${env.TUSDT_ADDRESS}) · Network: BSC testnet, chain 97 (checked)`,
     `Payer must send from: ${from}`,
-    `To: ${meetTo}`,
-    `Token (tUSDT, testnet only): ${env.TUSDT_ADDRESS}`,
+    `Receiving address: ${to}${exchangeDeposit ? ' (your exchange deposit address)' : ''}`,
+    ...(opts.contact !== undefined ? [`Emergency contact for this meet: ${opts.contact}`] : []),
     'The glasses show the status. Hand nothing over until they say "Arrived · final · right sender".',
   ].join('\n');
 }
@@ -488,13 +500,13 @@ let meetBusy = false;
 const meetTimer = setInterval(() => {
   if (meetBusy || !meetReader || !meetTo || meetScanned === undefined || !runtime.activeMeet())
     return;
-  if (Date.now() - meetStartedAt > 30 * 60_000) return; // stop reading after 30 min
+  // activeMeet() above also ends the meet when its session time runs out.
   meetBusy = true;
   void (async () => {
     try {
       const head = await meetReader.head();
       for (let b = meetScanned! + 1n; b <= head && b <= meetScanned! + 15n; b++) {
-        meetSeen.push(...(await meetReader.transfersTo(b, meetTo)));
+        meetSeen.push(...(await meetReader.transfersTo(b, meetRecv)));
         meetScanned = b;
       }
       runtime.meetObserve(meetSeen, head);

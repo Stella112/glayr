@@ -81,7 +81,7 @@ export function createBot(
   /** Guard: the live official-account map (permanent Telegram id → username); starts empty. */
   officials?: Map<number, string>,
   /** P1-5: starts a Meet; returns the reply text. Absent when BSC testnet / tUSDT is not configured. */
-  startMeet?: (amount: string, from: string) => Promise<string>,
+  startMeet?: (amount: string, from: string, opts: MeetOptions) => Promise<string>,
 ): { bot: Bot; notifier: Notifier } {
   const bot = new Bot(token);
   const notifier: Notifier = {
@@ -271,11 +271,14 @@ export function createBot(
   bot.command('meet', async (ctx) => {
     const deny = ownerOnly(ctx.from?.id);
     if (deny) return void (await ctx.reply(deny));
-    const m = ctx.match.trim().match(/^(\S+)\s+(0x[0-9a-fA-F]{40})$/);
-    if (!m) return void (await ctx.reply('Usage: /meet 25 0x<the payer wallet address>'));
+    const m = parseMeetArgs(ctx.match);
+    if (!m)
+      return void (await ctx.reply(
+        'Usage: /meet 25 0x<payer wallet> [to 0x<your wallet>] [45m] [contact <telegram id>]',
+      ));
     if (!startMeet)
       return void (await ctx.reply('Meet is not set up (no tUSDT contract configured).'));
-    await ctx.reply(await startMeet(m[1]!, m[2]!));
+    await ctx.reply(await startMeet(m.amount, m.from, m.opts));
   });
 
   bot.command('p2p', async (ctx) => {
@@ -341,4 +344,29 @@ export function createBot(
   });
 
   return { bot, notifier };
+}
+
+export interface MeetOptions {
+  to?: string;
+  durationMin?: number;
+  contact?: number;
+}
+
+/** "/meet 25 0xPayer [to 0xAddr] [45m] [contact 123]" → parts; undefined if malformed. */
+export function parseMeetArgs(
+  text: string,
+): { amount: string; from: string; opts: MeetOptions } | undefined {
+  const t = text.trim().split(/\s+/);
+  const addr = /^0x[0-9a-fA-F]{40}$/;
+  if (t.length < 2 || !addr.test(t[1]!)) return undefined;
+  const opts: MeetOptions = {};
+  for (let i = 2; i < t.length; i++) {
+    const w = t[i]!.toLowerCase();
+    if (w === 'to' && addr.test(t[i + 1] ?? '')) opts.to = t[++i]!;
+    else if (w === 'contact' && /^\d{4,15}$/.test(t[i + 1] ?? '')) opts.contact = Number(t[++i]);
+    else if (/^\d{1,3}m$/.test(w) && Number(w.slice(0, -1)) >= 5 && Number(w.slice(0, -1)) <= 240)
+      opts.durationMin = Number(w.slice(0, -1));
+    else return undefined;
+  }
+  return { amount: t[0]!, from: t[1]!, opts };
 }

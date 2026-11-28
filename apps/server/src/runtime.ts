@@ -1708,8 +1708,25 @@ export class GlayrRuntime {
   private meetSession: MeetSession | undefined;
 
   /** Start waiting for `amount` tUSDT from `from` to `to`, counting from block `head`. */
-  startMeet(amount: bigint, from: string, to: string, head: bigint, required: number): MeetSession {
+  /** Per-meet settings beyond the payment itself (description: session length, emergency contact, credit). */
+  private meetExtras:
+    { endsAt: number; contact?: number; exchangeDeposit: boolean; creditMock: boolean } | undefined;
+
+  startMeet(
+    amount: bigint,
+    from: string,
+    to: string,
+    head: bigint,
+    required: number,
+    extras?: { durationMin?: number; contact?: number; exchangeDeposit?: boolean },
+  ): MeetSession {
     this.meetSession = startMeet(amount, from, to, head, required);
+    this.meetExtras = {
+      endsAt: this.d.now() + (extras?.durationMin ?? 30) * 60_000,
+      ...(extras?.contact !== undefined ? { contact: extras.contact } : {}),
+      exchangeDeposit: extras?.exchangeDeposit === true,
+      creditMock: true, // demo exchange accounts have no deposit history (Truth uses the same MOCK adapter)
+    };
     audit(
       this.d.db,
       'meet',
@@ -1723,7 +1740,27 @@ export class GlayrRuntime {
 
   activeMeet(): MeetSession | undefined {
     const s = this.meetSession;
-    return s && s.state !== 'FINAL' ? s : undefined;
+    if (s && s.state !== 'FINAL' && this.meetExtras && this.d.now() > this.meetExtras.endsAt) {
+      audit(this.d.db, 'meet', 'EXPIRED', { state: s.state }, this.d.now());
+      this.notifyOwner(
+        `Meet ended: the session time ran out (status ${s.state}). Do not hand anything over unless the payment is final.`,
+      );
+      this.meetExtras = undefined;
+      return undefined;
+    }
+    return s && s.state !== 'FINAL' && this.meetExtras ? s : undefined;
+  }
+
+  /** "Exchange credit" line for Meet: only when the receiving address is the user's exchange deposit address. */
+  private meetCreditLine(): string {
+    const x = this.meetExtras;
+    if (!x?.exchangeDeposit) return 'Exchange credit: not applicable (personal wallet).';
+    return `Exchange credit: pending${x.creditMock ? ' [MOCK: exchange deposit history]' : ''}.`;
+  }
+
+  /** The emergency contact for SOS: the one set for this meet, else the trusted contact. */
+  meetContact(): number | undefined {
+    return this.activeMeet() ? this.meetExtras?.contact : undefined;
   }
 
   /** Feed every transfer to the meet address seen since the start, plus the chain head. */
@@ -1745,7 +1782,7 @@ export class GlayrRuntime {
         this.d.now(),
       );
       const text: Record<string, string> = {
-        NOT_FINAL: 'Payment seen on BSC testnet. Not final yet: wait before handing anything over.',
+        NOT_FINAL: `Transaction detected. Network confirmed (BSC testnet, chain 97). ${this.meetCreditLine()} Not final yet: wait before handing anything over.`,
         FINAL: `Payment final on BSC testnet: ${formatTokenAmount(next.amount)} tUSDT from the agreed address.`,
         WRONG_SENDER: 'A payment arrived from a DIFFERENT address than agreed. Do not hand over.',
         PARTIAL: `Part of the payment arrived from the agreed address: ${formatTokenAmount(next.outstanding ?? 0n)} tUSDT still owed. Do not hand over yet.`,
@@ -1857,9 +1894,11 @@ export class GlayrRuntime {
   async sos(): Promise<boolean> {
     const now = this.d.now();
     if (this.ownerTgId === undefined) return false;
-    const row = this.d.db
+    let row = this.d.db
       .prepare('SELECT trusted_contact_tg_id c FROM users WHERE tg_user_id = ?')
       .get(this.ownerTgId) as { c: number | null } | undefined;
+    const meetContact = this.meetContact();
+    if (meetContact !== undefined) row = { c: meetContact }; // the contact chosen for this meet
     if (!row?.c) {
       this.show({ screen: 'SOS_SENT', lines: copy.sosNoContact(), mock: false });
       this.notifyOwner('SOS not sent: no trusted contact. Use /contact to set one.');

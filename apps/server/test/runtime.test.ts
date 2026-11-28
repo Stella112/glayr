@@ -1,4 +1,5 @@
 import { generateKeyPairSync } from 'node:crypto';
+import { parseMeetArgs } from '../src/bot.ts';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ServerToGlasses } from '@glayr/shared';
 import { openDb, setTrustedContact, type DB } from '../src/db.ts';
@@ -569,6 +570,67 @@ describe('Meet on the glasses (P1-5)', () => {
     rt.meetObserve([{ ...t, from: '0x2222222222222222222222222222222222222222' }], 120n);
     expect(lastScreen()!.lines[1]).toBe('Wrong sender');
     expect(sent.at(-1)!.text).toMatch(/DIFFERENT address/);
+  });
+});
+
+describe('Meet configuration', () => {
+  const PAYER = '0x1111111111111111111111111111111111111111';
+  const ME = '0x3333333333333333333333333333333333333333';
+  const t = { from: PAYER, to: ME, value: 25_000_000n, txHash: '0xfeed', blockNumber: 105n };
+
+  it('a detected payment confirms the network and says exchange credit does not apply to a wallet', () => {
+    pairedSession();
+    rt.startMeet(25_000_000n, PAYER, ME, 100n, 12);
+    rt.meetObserve([t], 106n);
+    const note = sent.at(-1)!.text;
+    expect(note).toContain('Transaction detected. Network confirmed (BSC testnet, chain 97).');
+    expect(note).toContain('Exchange credit: not applicable (personal wallet).');
+  });
+
+  it('paid to the exchange deposit address: exchange credit is reported as MOCK', () => {
+    pairedSession();
+    rt.startMeet(25_000_000n, PAYER, ME, 100n, 12, { exchangeDeposit: true });
+    rt.meetObserve([t], 106n);
+    expect(sent.at(-1)!.text).toContain(
+      'Exchange credit: pending [MOCK: exchange deposit history].',
+    );
+  });
+
+  it('ends with a notice when the session time runs out', () => {
+    pairedSession();
+    rt.startMeet(25_000_000n, PAYER, ME, 100n, 12, { durationMin: 10 });
+    clock += 9 * 60_000;
+    expect(rt.activeMeet()).toBeDefined();
+    clock += 2 * 60_000;
+    expect(rt.activeMeet()).toBeUndefined();
+    expect(sent.at(-1)!.text).toContain('Meet ended: the session time ran out (status WAITING)');
+  });
+
+  it('SOS during a meet goes to the contact chosen for that meet', async () => {
+    pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    rt.startMeet(25_000_000n, PAYER, ME, 100n, 12, { contact: 3003 });
+    await rt.sos();
+    expect(sent.some((m) => m.to === 3003 && /SOS/.test(m.text))).toBe(true);
+    expect(sent.some((m) => m.to === CONTACT && /SOS/.test(m.text))).toBe(false);
+  });
+});
+
+describe('parseMeetArgs', () => {
+  const P = '0x1111111111111111111111111111111111111111';
+  const Q = '0x3333333333333333333333333333333333333333';
+  it('reads amount, payer and the options', () => {
+    expect(parseMeetArgs(`25 ${P} to ${Q} 45m contact 123456`)).toEqual({
+      amount: '25',
+      from: P,
+      opts: { to: Q, durationMin: 45, contact: 123456 },
+    });
+    expect(parseMeetArgs(`25 ${P}`)).toEqual({ amount: '25', from: P, opts: {} });
+  });
+  it('rejects bad input', () => {
+    expect(parseMeetArgs('25 0x12')).toBeUndefined();
+    expect(parseMeetArgs(`25 ${P} 2m`)).toBeUndefined();
+    expect(parseMeetArgs(`25 ${P} banana`)).toBeUndefined();
   });
 });
 
