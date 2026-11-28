@@ -143,9 +143,21 @@ describe('demo step 2 — Trade', () => {
     await rt.presence(id, null, 'none');
     expect(lastScreen()!).toMatchObject({
       screen: 'AWAY_REPORT',
-      lines: ['Back · BTC -4.0%', '2 orders cancelled', 'No open positions · safe'],
+      lines: [
+        'Back · BTC -4.0%',
+        '2 orders cancelled',
+        'No open positions · safe',
+        'Disarmed · Hold: re-arm',
+      ],
     });
     expect(sent.at(-1)!.text).toMatch(/Away report/);
+    expect(sent.at(-1)!.text).toMatch(/DISARMED\. Hold on the glasses/);
+
+    // Explicit re-arm: a deliberate hold on the away report.
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(sent.at(-1)!.text).toMatch(/^ARMED/);
   });
 
   it('refuses to arm with no wear signal at all', async () => {

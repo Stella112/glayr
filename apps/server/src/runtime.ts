@@ -494,6 +494,10 @@ export class GlayrRuntime {
           ...(r.pricePct !== undefined ? { pricePct: r.pricePct } : {}),
           cancelled: r.cancelled,
           positionsOpen: r.positionsOpen,
+          ...(r.liquidationDistancePct !== undefined
+            ? { liquidationDistancePct: r.liquidationDistancePct }
+            : {}),
+          needsRearm: r.needsRearm,
         });
         this.show({ screen: 'AWAY_REPORT', lines, mock: false });
         this.notifyOwner(
@@ -506,6 +510,20 @@ export class GlayrRuntime {
                 ? `• price ${r.pricePct >= 0 ? '+' : ''}${r.pricePct.toFixed(2)}%`
                 : '• price unavailable',
               `• open positions: ${r.positionsOpen}`,
+              ...(r.openOrdersAfterCancel !== undefined
+                ? [
+                    `• ${this.d.trade.status().exchange} confirms ${r.openOrdersAfterCancel} entry order(s) open after the cancel`,
+                  ]
+                : []),
+              ...(r.protectiveStops !== undefined
+                ? [`• protective stops kept: ${r.protectiveStops}`]
+                : []),
+              ...(r.liquidationDistancePct !== undefined
+                ? [`• nearest liquidation ${r.liquidationDistancePct.toFixed(1)}% from mark price`]
+                : []),
+              ...(r.needsRearm
+                ? ['', 'Trade is now DISARMED. Hold on the glasses (or /arm) to re-arm.']
+                : []),
             ].join('\n'),
             'away_report',
             r,
@@ -513,6 +531,17 @@ export class GlayrRuntime {
         );
         break;
       }
+      case 'SESSION_EXPIRED':
+        audit(this.d.db, 'trade', 'SESSION_EXPIRED', e, now);
+        this.show(this.homeScreen('Session ended'));
+        this.notifyOwner(
+          this.signed(
+            `Trading session reached its time limit (${Math.round(e.sessionMs / 60000)} min): ${e.cancelled} entry order(s) cancelled${e.cancelFailed ? ' (exchange timer)' : ''}, timer off. Re-arm with /arm.`,
+            'session_expired',
+            e,
+          ),
+        );
+        break;
       case 'HEARTBEAT_FAILED':
         audit(
           this.d.db,
@@ -1114,6 +1143,12 @@ export class GlayrRuntime {
         else if (action === 'double_tap') this.show(this.homeScreen());
         break;
       case 'AWAY_REPORT':
+        // Explicit re-arm: a deliberate hold on the away report arms the session again.
+        if (isHold && this.d.trade.status().state === 'DISARMED') {
+          audit(this.d.db, `tg:${s.tgUserId}`, 'REARM_HOLD', {}, now);
+          this.notifyOwner(await this.arm());
+        } else if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
+        break;
       case 'SOS_SENT':
       case 'MEET':
         if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());

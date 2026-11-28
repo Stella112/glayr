@@ -99,6 +99,9 @@ const trade = new TradeEngine(okx, {
   heartbeatIntervalS: num('TRADE_HEARTBEAT_INTERVAL_S', 30),
   windowS: num('TRADE_WINDOW_S', 60),
   presenceTimeoutS: num('PRESENCE_TIMEOUT_S', 15),
+  explicitRearm: true,
+  maxSessionS: num('TRADE_MAX_SESSION_MIN', 120) * 60,
+  ...(env.TRADE_MAX_OPEN_ORDERS ? { maxOpenOrders: num('TRADE_MAX_OPEN_ORDERS', 10) } : {}),
 });
 
 const sockets = new Map<string, WebSocket>();

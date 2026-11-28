@@ -25,7 +25,8 @@ export type BlockReason =
   | 'PRESENCE_STALE'
   | 'KEYS_INVALID'
   | 'EXCHANGE_UNREACHABLE'
-  | 'CONFIG_INVALID';
+  | 'CONFIG_INVALID'
+  | 'LIMIT_EXCEEDED';
 
 export type AwayCause = 'GLASSES_OFF' | 'PING_TIMEOUT';
 
@@ -36,6 +37,10 @@ export interface MarketSnapshot {
   openOrders: number;
   positionsOpen: number;
   price?: number;
+  /** Protective stop (algo) orders still pending; OKX keeps them through cancel-all-after (fixture). */
+  protectiveStops?: number;
+  /** Nearest liquidation, as % of the mark price, for leveraged positions (absent for spot). */
+  liquidationDistancePct?: number;
 }
 
 /** What the engine needs from an exchange adapter. Implemented by the OKX / Binance demo adapters. */
@@ -63,6 +68,12 @@ export interface TradeConfig {
   heartbeatIntervalS: number;
   windowS: number;
   presenceTimeoutS: number;
+  /** After the user comes back, stay DISARMED until they re-arm (default true). */
+  explicitRearm?: boolean;
+  /** End an armed session after this long: cancel entry orders and disarm. */
+  maxSessionS?: number;
+  /** Refuse to arm with more open orders than this. */
+  maxOpenOrders?: number;
 }
 
 export interface AwayReport {
@@ -76,6 +87,13 @@ export interface AwayReport {
   openOrdersNow: number;
   positionsOpen: number;
   stopsRestored?: number;
+  /** Asked from the exchange right after the cancel: regular orders still open (should be 0). */
+  openOrdersAfterCancel?: number;
+  /** Protective stops still pending on the exchange. */
+  protectiveStops?: number;
+  liquidationDistancePct?: number;
+  /** True when Glayr now waits for an explicit re-arm. */
+  needsRearm: boolean;
 }
 
 export interface TradeStatus {
@@ -94,7 +112,8 @@ export type TradeEvent =
   | { type: 'STATE'; from: TradeState; to: TradeState; status: TradeStatus }
   | { type: 'HEARTBEAT_FAILED'; failures: number; detail: string }
   | { type: 'AWAY'; cause: AwayCause; cancelled: number; cancelFailed: boolean }
-  | { type: 'AWAY_REPORT'; report: AwayReport };
+  | { type: 'AWAY_REPORT'; report: AwayReport }
+  | { type: 'SESSION_EXPIRED'; cancelled: number; cancelFailed: boolean; sessionMs: number };
 
 export function validateConfig(
   cfg: TradeConfig,
@@ -126,6 +145,8 @@ export class TradeEngine {
   private awayCause: AwayCause = 'GLASSES_OFF';
   private awayCancelled = 0;
   private awayCancelFailed = false;
+  private awayAfterCancel: MarketSnapshot | undefined;
+  private armedAt = 0;
   private snapshotBefore: MarketSnapshot | undefined;
   private lastAwayReport: AwayReport | undefined;
   private busy: Promise<void> = Promise.resolve();
@@ -248,9 +269,25 @@ export class TradeEngine {
         });
         return this.status();
       }
+      if (this.cfg.maxOpenOrders !== undefined) {
+        try {
+          const snap = await this.exchange.snapshot();
+          if (snap.openOrders > this.cfg.maxOpenOrders) {
+            await this.exchange.disarm().catch(() => undefined);
+            this.setState('BLOCKED', {
+              reason: 'LIMIT_EXCEEDED',
+              detail: `${snap.openOrders} open orders; your limit is ${this.cfg.maxOpenOrders}`,
+            });
+            return this.status();
+          }
+        } catch {
+          // Snapshot failed: the exchange check above passed; arm anyway (the countdown still protects).
+        }
+      }
       this.lastHeartbeatAt = now;
       this.lastHeartbeatAttemptAt = now;
       this.heartbeatFailures = 0;
+      this.armedAt = now;
       this.setState('ARMED');
       return this.status();
     });
@@ -260,6 +297,24 @@ export class TradeEngine {
   tick(now: number): Promise<void> {
     return this.run(async () => {
       if (this.state !== 'ARMED') return;
+      if (this.cfg.maxSessionS !== undefined && now - this.armedAt >= this.cfg.maxSessionS * 1000) {
+        let cancelled = 0;
+        let cancelFailed = false;
+        try {
+          cancelled = (await this.exchange.cancelAllNow()).cancelled;
+        } catch {
+          cancelFailed = true; // the exchange timer still fires on its own
+        }
+        await this.exchange.disarm().catch(() => undefined);
+        this.emit({
+          type: 'SESSION_EXPIRED',
+          cancelled,
+          cancelFailed,
+          sessionMs: now - this.armedAt,
+        });
+        this.setState('DISARMED');
+        return;
+      }
       if (!this.presenceFresh(now)) {
         await this.goAway('PING_TIMEOUT', now);
         return;
@@ -334,6 +389,12 @@ export class TradeEngine {
       this.awayCancelled = 0;
       this.awayCancelFailed = true;
     }
+    // Exchange-confirmed: ask what is still open right after the cancel.
+    try {
+      this.awayAfterCancel = await this.exchange.snapshot();
+    } catch {
+      this.awayAfterCancel = undefined;
+    }
     this.emit({
       type: 'AWAY',
       cause,
@@ -373,8 +434,21 @@ export class TradeEngine {
       openOrdersNow: after?.openOrders ?? 0,
       positionsOpen: after?.positionsOpen ?? 0,
       ...(stopsRestored !== undefined ? { stopsRestored } : {}),
+      ...(this.awayAfterCancel ? { openOrdersAfterCancel: this.awayAfterCancel.openOrders } : {}),
+      ...(after?.protectiveStops !== undefined ? { protectiveStops: after.protectiveStops } : {}),
+      ...(after?.liquidationDistancePct !== undefined
+        ? { liquidationDistancePct: after.liquidationDistancePct }
+        : {}),
+      needsRearm: this.cfg.explicitRearm !== false,
     };
     this.lastAwayReport = report;
+    if (this.cfg.explicitRearm !== false) {
+      // Explicit re-arm: turn the exchange timer off and wait for the user to arm again.
+      await this.exchange.disarm().catch(() => undefined);
+      this.emit({ type: 'AWAY_REPORT', report });
+      this.setState('DISARMED');
+      return;
+    }
     this.emit({ type: 'AWAY_REPORT', report });
     try {
       await this.exchange.heartbeat(this.cfg.windowS);

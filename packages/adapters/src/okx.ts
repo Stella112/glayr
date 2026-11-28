@@ -218,16 +218,64 @@ export class OkxDemoAdapter {
     return Number.isFinite(n) ? n : undefined;
   }
 
-  async snapshot(): Promise<{ openOrders: number; positionsOpen: number; price?: number }> {
-    const [pending, price] = await Promise.all([
+  /** Pending protective stop orders (ordType "conditional"); OKX keeps them through cancel-all-after. */
+  async protectiveStops(): Promise<number> {
+    // VERIFIED: python-okx consts ORDERS_ALGO_PENDING + Trade.order_algos_list(ordType); live response in
+    // fixtures/okx/algo-vs-countdown.json (algoId, instId, ordType=conditional, side, sz, slTriggerPx, state).
+    const rows = await this.request<{ instId: string }>(
+      'GET',
+      '/api/v5/trade/orders-algo-pending?ordType=conditional',
+    );
+    return rows.filter((r) => r.instId === this.asset).length;
+  }
+
+  /**
+   * Leveraged positions and the nearest liquidation, as % of the mark price.
+   * VERIFIED: path python-okx consts POSITION_INFO; empty live response in fixtures/okx/positions-and-algo.json.
+   * UNVERIFIED (docs summary only, docs/UNVERIFIED.md): field names liqPx / markPx; read defensively.
+   */
+  async positions(): Promise<{ open: number; liquidationDistancePct?: number }> {
+    const rows = await this.request<{ pos?: string; liqPx?: string; markPx?: string }>(
+      'GET',
+      '/api/v5/account/positions',
+    );
+    const open = rows.filter((r) => Number(r.pos) !== 0);
+    let nearest: number | undefined;
+    for (const r of open) {
+      const liq = Number(r.liqPx);
+      const mark = Number(r.markPx);
+      if (liq > 0 && mark > 0) {
+        const d = (Math.abs(mark - liq) / mark) * 100;
+        nearest = nearest === undefined ? d : Math.min(nearest, d);
+      }
+    }
+    return {
+      open: open.length,
+      ...(nearest !== undefined ? { liquidationDistancePct: nearest } : {}),
+    };
+  }
+
+  async snapshot(): Promise<{
+    openOrders: number;
+    positionsOpen: number;
+    price?: number;
+    protectiveStops?: number;
+    liquidationDistancePct?: number;
+  }> {
+    const [pending, price, stops, pos] = await Promise.all([
       this.listPending(),
       this.lastPrice().catch(() => undefined),
+      this.protectiveStops().catch(() => undefined),
+      this.positions().catch(() => undefined),
     ]);
-    // Spot demo account: no derivative positions (account/positions is for MARGIN/SWAP/FUTURES/OPTION).
     return {
       openOrders: pending.length,
-      positionsOpen: 0,
+      positionsOpen: pos?.open ?? 0,
       ...(price !== undefined ? { price } : {}),
+      ...(stops !== undefined ? { protectiveStops: stops } : {}),
+      ...(pos?.liquidationDistancePct !== undefined
+        ? { liquidationDistancePct: pos.liquidationDistancePct }
+        : {}),
     };
   }
 

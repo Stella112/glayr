@@ -83,6 +83,10 @@ export const copy = {
     pricePct?: number;
     cancelled: number;
     positionsOpen: number;
+    /** Leveraged positions only: distance to the nearest liquidation, % of mark price. */
+    liquidationDistancePct?: number;
+    /** Explicit re-arm: the last line asks for a hold. */
+    needsRearm?: boolean;
   }): Lines => [
     r.pricePct === undefined
       ? `Back · ${clip(r.asset, 10)}`
@@ -90,7 +94,10 @@ export const copy = {
     `${plural(r.cancelled, 'order')} cancelled`,
     r.positionsOpen === 0
       ? 'No open positions · safe'
-      : `${plural(r.positionsOpen, 'position')} open`,
+      : r.liquidationDistancePct !== undefined
+        ? clip(`Liquidation ${r.liquidationDistancePct.toFixed(1)}% away`, MAX_CHARS)
+        : `${plural(r.positionsOpen, 'position')} open`,
+    ...(r.needsRearm ? ['Disarmed · Hold: re-arm'] : []),
   ],
 
   guardAlert: (brand: string | undefined, headline: string): Lines => [

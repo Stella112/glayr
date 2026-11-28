@@ -214,7 +214,8 @@ describe('AWAY and RETURNING', () => {
   it('glasses off → AWAY: snapshot, cancel now, no more heartbeats', async () => {
     await engine.presence(false, 'simulated', t + 5 * S);
     expect(engine.status().state).toBe('AWAY');
-    expect(ex.calls).toEqual(['snapshot', 'cancelAllNow']);
+    // snapshot before, cancel, then ask the exchange what is left (exchange-confirmed cancellation)
+    expect(ex.calls).toEqual(['snapshot', 'cancelAllNow', 'snapshot']);
     expect(events.find((e) => e.type === 'AWAY')).toMatchObject({
       cause: 'GLASSES_OFF',
       cancelled: 2,
@@ -239,11 +240,11 @@ describe('AWAY and RETURNING', () => {
     });
   });
 
-  it('glasses back on → RETURNING → away report → ARMED', async () => {
+  it('glasses back on → RETURNING → away report → DISARMED until an explicit re-arm', async () => {
     await engine.presence(false, 'simulated', t + 5 * S);
     ex.price = 57_600; // -4 %
     await engine.presence(true, 'simulated', t + 65 * S);
-    expect(states()).toEqual(['AWAY', 'RETURNING', 'ARMED']);
+    expect(states()).toEqual(['AWAY', 'RETURNING', 'DISARMED']);
     const report = engine.status().lastAwayReport!;
     expect(report).toMatchObject({
       cause: 'GLASSES_OFF',
@@ -253,7 +254,18 @@ describe('AWAY and RETURNING', () => {
       awayMs: 60 * S,
     });
     expect(report.pricePct).toBeCloseTo(-4, 5);
-    expect(ex.calls.at(-1)).toBe('heartbeat:60');
+    expect(report).toMatchObject({ openOrdersAfterCancel: 0, needsRearm: true });
+    expect(ex.calls.at(-1)).toBe('disarm'); // exchange timer off; nothing heartbeats until re-armed
+    expect((await engine.arm(t + 66 * S)).state).toBe('ARMED');
+  });
+
+  it('with explicitRearm: false the old flow still re-arms by itself', async () => {
+    engine = new TradeEngine(ex, { ...CFG, explicitRearm: false });
+    await armedAt(t);
+    await engine.presence(false, 'simulated', t + 5 * S);
+    await engine.presence(true, 'simulated', t + 10 * S);
+    expect(engine.status().state).toBe('ARMED');
+    expect(engine.status().lastAwayReport?.needsRearm).toBe(false);
   });
 
   it('report without prices when snapshots fail', async () => {
@@ -262,10 +274,14 @@ describe('AWAY and RETURNING', () => {
     await engine.presence(true, 'simulated', t + 10 * S);
     const r = engine.status().lastAwayReport!;
     expect(r.pricePct).toBeUndefined();
-    expect(engine.status().state).toBe('ARMED');
+    expect(engine.status().state).toBe('DISARMED');
   });
 
-  it('re-arm failure after return → BLOCKED, report still produced', async () => {
+  it('auto re-arm failure after return → BLOCKED, report still produced', async () => {
+    engine = new TradeEngine(ex, { ...CFG, explicitRearm: false });
+    engine.onEvent((e) => events.push(e));
+    await armedAt(t);
+    events = [];
     await engine.presence(false, 'simulated', t + 5 * S);
     ex.failHeartbeat = true;
     await engine.presence(true, 'simulated', t + 10 * S);
@@ -339,5 +355,27 @@ describe('concurrency', () => {
     ]);
     expect(ex.calls.filter((c) => c === 'cancelAllNow')).toHaveLength(1);
     expect(ex.calls).not.toContain('heartbeat:60');
+  });
+});
+
+describe('session and exposure limits', () => {
+  it('max session length: cancels entry orders, disarms, reports', async () => {
+    engine = new TradeEngine(ex, { ...CFG, maxSessionS: 600 });
+    engine.onEvent((e) => events.push(e));
+    await armedAt(t);
+    await engine.presence(true, 'simulated', t + 299 * S); // still worn
+    await engine.tick(t + 300 * S);
+    expect(engine.status().state).toBe('ARMED');
+    await engine.presence(true, 'simulated', t + 600 * S);
+    await engine.tick(t + 601 * S);
+    expect(engine.status().state).toBe('DISARMED');
+    expect(events.find((e) => e.type === 'SESSION_EXPIRED')).toMatchObject({ cancelled: 2 });
+  });
+
+  it('refuses to arm with more open orders than the limit', async () => {
+    engine = new TradeEngine(ex, { ...CFG, maxOpenOrders: 1 });
+    const s = await armedAt(t);
+    expect(s.state).toBe('BLOCKED');
+    expect(s.blockReason).toBe('LIMIT_EXCEEDED');
   });
 });
