@@ -41,6 +41,14 @@ import { parseChargeSuccess } from './paystackWebhook.ts';
 import type { ReceiptStore } from './receipts.ts';
 import type { WatchReport } from './engines/watch.ts';
 import {
+  formatTokenAmount,
+  observeMeet,
+  shortAddr,
+  startMeet,
+  type MeetSession,
+  type SeenTransfer,
+} from './engines/meet.ts';
+import {
   checkClaims,
   type TruthReport,
   type TruthSource,
@@ -836,6 +844,93 @@ export class GlayrRuntime {
     return { ok: true, message: 'Released (MOCK order/finish).' };
   }
 
+  // ── Meet (P1-5) ──────────────────────────────────────────────────────────────────────────────────────
+
+  private meetSession: MeetSession | undefined;
+
+  /** Start waiting for `amount` tUSDT from `from` to `to`, counting from block `head`. */
+  startMeet(amount: bigint, from: string, to: string, head: bigint, required: number): MeetSession {
+    this.meetSession = startMeet(amount, from, to, head, required);
+    audit(
+      this.d.db,
+      'meet',
+      'STARTED',
+      { amount: amount.toString(), from, to, startBlock: head.toString(), required },
+      this.d.now(),
+    );
+    this.showMeet();
+    return this.meetSession;
+  }
+
+  activeMeet(): MeetSession | undefined {
+    const s = this.meetSession;
+    return s && s.state !== 'FINAL' ? s : undefined;
+  }
+
+  /** Feed every transfer to the meet address seen since the start, plus the chain head. */
+  meetObserve(transfers: readonly SeenTransfer[], head: bigint): MeetSession | undefined {
+    const prev = this.meetSession;
+    if (!prev) return undefined;
+    const next = observeMeet(prev, transfers, head);
+    this.meetSession = next;
+    const changed = next.state !== prev.state || next.confirmations !== prev.confirmations;
+    if (!changed) return next;
+    this.showMeet();
+    if (next.state !== prev.state) {
+      const t = next.match ?? next.other;
+      audit(
+        this.d.db,
+        'meet',
+        next.state,
+        { tx: t?.txHash ?? null, block: t?.blockNumber.toString() ?? null, from: t?.from ?? null },
+        this.d.now(),
+      );
+      const text: Record<string, string> = {
+        NOT_FINAL: 'Payment seen on BSC testnet. Not final yet: wait before handing anything over.',
+        FINAL: `Payment final on BSC testnet: ${formatTokenAmount(next.amount)} tUSDT from the agreed address.`,
+        WRONG_SENDER: 'A payment arrived from a DIFFERENT address than agreed. Do not hand over.',
+        WRONG_AMOUNT:
+          'A payment arrived from the agreed address but for the WRONG amount. Do not hand over.',
+      };
+      const msg = text[next.state];
+      if (msg) {
+        const line = t ? `\nTx ${t.txHash}` : '';
+        this.notifyOwner(
+          next.state === 'NOT_FINAL'
+            ? msg + line
+            : this.signed(msg + line, 'meet', {
+                state: next.state,
+                amount: next.amount.toString(),
+                expectedFrom: next.expectedFrom,
+                tx: t?.txHash ?? null,
+              }),
+        );
+      }
+    }
+    return next;
+  }
+
+  private showMeet(): void {
+    const s = this.meetSession;
+    if (!s) return;
+    const amount = formatTokenAmount(s.amount);
+    const from = shortAddr(s.expectedFrom);
+    const lines =
+      s.state === 'NOT_FINAL'
+        ? copy.meet(amount, from, {
+            state: 'NOT_FINAL',
+            confirmations: s.confirmations ?? 0,
+            required: s.required,
+          })
+        : s.state === 'WRONG_AMOUNT'
+          ? copy.meet(amount, from, {
+              state: 'WRONG_AMOUNT',
+              got: formatTokenAmount(s.other?.value ?? 0n),
+            })
+          : copy.meet(amount, from, { state: s.state });
+    this.show({ screen: 'MEET', lines, mock: false });
+  }
+
   // ── Watch (P1-2) ─────────────────────────────────────────────────────────────────────────────────────
 
   /**
@@ -945,6 +1040,7 @@ export class GlayrRuntime {
         break;
       case 'AWAY_REPORT':
       case 'SOS_SENT':
+      case 'MEET':
         if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
         break;
       case 'HOME':

@@ -15,7 +15,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "demo": "node scripts/demo/run.mjs"
+    "demo": "node scripts/demo/run.mjs",
+    "meet": "node packages/adapters/scripts/meet.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

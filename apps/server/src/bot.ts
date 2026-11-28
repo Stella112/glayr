@@ -23,6 +23,7 @@ const HELP = [
   '/kill — cancel all open demo orders now',
   '/contact — set your trusted contact for SOS',
   '/p2p 250000 Ada Okafor — open a demo P2P order [Bybit P2P: MOCK]',
+  '/meet 25 0xSender… — wait for a tUSDT payment on BSC testnet',
   '',
   'Got a suspicious DM? Forward it here. Glayr checks it and shows the result on your glasses.',
   'Testnet / demo accounts only. Glayr never moves your funds, Stars or gifts.',
@@ -62,6 +63,8 @@ export function createBot(
   db: DB,
   /** HTTPS URL of the Mini App (P1-1). Without it /setup explains how to pair by command instead. */
   miniAppUrl?: string,
+  /** P1-5: starts a Meet; returns the reply text. Absent when BSC testnet / tUSDT is not configured. */
+  startMeet?: (amount: string, from: string) => Promise<string>,
 ): { bot: Bot; notifier: Notifier } {
   const bot = new Bot(token);
   const notifier: Notifier = {
@@ -146,6 +149,16 @@ export function createBot(
     upsertUser(db, uid);
     setTrustedContact(db, ctx.from.id, uid);
     await ctx.reply('Trusted contact saved. A hold on any glasses alert sends them an SOS.');
+  });
+
+  bot.command('meet', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const m = ctx.match.trim().match(/^(\S+)\s+(0x[0-9a-fA-F]{40})$/);
+    if (!m) return void (await ctx.reply('Usage: /meet 25 0x<the payer wallet address>'));
+    if (!startMeet)
+      return void (await ctx.reply('Meet is not set up (no tUSDT contract configured).'));
+    await ctx.reply(await startMeet(m[1]!, m[2]!));
   });
 
   bot.command('p2p', async (ctx) => {

@@ -517,3 +517,40 @@ describe('Watch on the glasses (P1-2)', () => {
     });
   });
 });
+
+describe('Meet on the glasses (P1-5)', () => {
+  const PAYER = '0x1111111111111111111111111111111111111111';
+  const ME = '0x3333333333333333333333333333333333333333';
+  const t = { from: PAYER, to: ME, value: 25_000_000n, txHash: '0xfeed', blockNumber: 105n };
+
+  it('waiting → not final (count) → final, with Telegram notes and a receipt on final', () => {
+    const id = pairedSession();
+    void id;
+    rt.startMeet(25_000_000n, PAYER, ME, 100n, 12);
+    expect(lastScreen()!.lines).toEqual([
+      'MEET · 25 tUSDT',
+      'Waiting for payment',
+      'From 0x1111…1111',
+      'BSC testnet',
+    ]);
+    rt.meetObserve([t], 106n);
+    expect(lastScreen()!.lines[1]).toBe('Not final yet (2/12)');
+    rt.meetObserve([t], 110n);
+    expect(lastScreen()!.lines[1]).toBe('Not final yet (6/12)');
+    rt.meetObserve([t], 116n);
+    expect(lastScreen()!.lines.slice(1, 3)).toEqual([
+      'Arrived · final · right sender',
+      'OK to hand over',
+    ]);
+    expect(sent.at(-1)!.text).toMatch(/Payment final on BSC testnet: 25 tUSDT/);
+    expect(rt.activeMeet()).toBeUndefined();
+  });
+
+  it('a payment from another wallet shows Wrong sender', () => {
+    pairedSession();
+    rt.startMeet(25_000_000n, PAYER, ME, 100n, 12);
+    rt.meetObserve([{ ...t, from: '0x2222222222222222222222222222222222222222' }], 120n);
+    expect(lastScreen()!.lines[1]).toBe('Wrong sender');
+    expect(sent.at(-1)!.text).toMatch(/DIFFERENT address/);
+  });
+});

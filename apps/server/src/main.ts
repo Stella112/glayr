@@ -13,9 +13,16 @@ import {
 import {
   OkxDemoAdapter,
   PaystackTestAdapter,
+  BscTestnetReader,
   fetchMetaMask,
   fetchScamSniffer,
 } from '@glayr/adapters';
+import {
+  formatTokenAmount,
+  isAddress,
+  parseTokenAmount,
+  type SeenTransfer,
+} from './engines/meet.ts';
 import {
   guardStats,
   ingestLists,
@@ -98,6 +105,7 @@ const { bot, notifier: botNotifier } = createBot(
   runtime,
   db,
   env.GLAYR_MINIAPP_URL || undefined,
+  (amount, from) => startMeetNow(amount, from),
 );
 notifier = botNotifier;
 
@@ -177,6 +185,55 @@ const lastRun = lastWatchRun(db);
 if (!lastRun || Date.now() - lastRun.ts > DAY_MS - 3600_000) void runWatch();
 const watchTimer = setInterval(() => void runWatch(), DAY_MS);
 
+// Glayr Meet (P1-5): while a meet is open, read each new BSC testnet block (no eth_getLogs there).
+const meetTo = env.MEET_RECEIVE_ADDRESS || undefined;
+const meetReader =
+  env.TUSDT_ADDRESS && env.BSC_TESTNET_RPC_URL && meetTo && isAddress(env.TUSDT_ADDRESS)
+    ? new BscTestnetReader({ rpcUrl: env.BSC_TESTNET_RPC_URL, token: env.TUSDT_ADDRESS })
+    : undefined;
+let meetScanned: bigint | undefined;
+let meetSeen: SeenTransfer[] = [];
+let meetStartedAt = 0;
+async function startMeetNow(amountText: string, from: string): Promise<string> {
+  if (!meetReader || !meetTo)
+    return 'Meet is not set up: TUSDT_ADDRESS / MEET_RECEIVE_ADDRESS missing.';
+  const amount = parseTokenAmount(amountText);
+  if (!amount) return 'Amount must be a positive number, e.g. /meet 25 0x…';
+  const head = await meetReader.head();
+  meetScanned = head;
+  meetSeen = [];
+  meetStartedAt = Date.now();
+  runtime.startMeet(amount, from, meetTo, head + 1n, num('MEET_CONFIRMATIONS', 12));
+  return [
+    `Meet started: waiting for ${formatTokenAmount(amount)} tUSDT on BSC testnet.`,
+    `Payer must send from: ${from}`,
+    `To: ${meetTo}`,
+    `Token (tUSDT, testnet only): ${env.TUSDT_ADDRESS}`,
+    'The glasses show the status. Hand nothing over until they say "Arrived · final · right sender".',
+  ].join('\n');
+}
+let meetBusy = false;
+const meetTimer = setInterval(() => {
+  if (meetBusy || !meetReader || !meetTo || meetScanned === undefined || !runtime.activeMeet())
+    return;
+  if (Date.now() - meetStartedAt > 30 * 60_000) return; // stop reading after 30 min
+  meetBusy = true;
+  void (async () => {
+    try {
+      const head = await meetReader.head();
+      for (let b = meetScanned! + 1n; b <= head && b <= meetScanned! + 15n; b++) {
+        meetSeen.push(...(await meetReader.transfersTo(b, meetTo)));
+        meetScanned = b;
+      }
+      runtime.meetObserve(meetSeen, head);
+    } catch (e) {
+      console.error('[glayr] meet poll failed:', (e as Error).message);
+    } finally {
+      meetBusy = false;
+    }
+  })();
+}, 3000);
+
 // chat_member must be listed explicitly to be delivered (Bot API 10.5, getUpdates allowed_updates).
 bot
   .start({
@@ -195,6 +252,7 @@ async function shutdown(sig: string): Promise<void> {
   );
   clearInterval(ticker);
   clearInterval(watchTimer);
+  clearInterval(meetTimer);
   await bot.stop().catch(() => undefined);
   await app.close().catch(() => undefined);
   db.close();
