@@ -2,6 +2,7 @@
  * Glayr server entry point. Run: pnpm --filter @glayr/server dev  (loads ../../.env).
  * The safety guard runs before anything else and the process refuses to start on any unsafe config.
  */
+import { createPrivateKey } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
@@ -52,6 +53,20 @@ assertSafeBoot(env);
 // Both 32-byte keys are required: no unsigned receipts, no unencrypted exchange keys.
 const receiptKey = Buffer.from(parseHexKey32('RECEIPT_HMAC_KEY', env.RECEIPT_HMAC_KEY));
 const masterKey = parseHexKey32('MASTER_KEY', env.MASTER_KEY);
+// Ed25519 receipt signing key (base64 PKCS#8 DER). The server refuses to boot without a valid one.
+const receiptSigningKey = (() => {
+  try {
+    const k = createPrivateKey({
+      key: Buffer.from(env.RECEIPT_ED25519_PRIVATE_KEY ?? '', 'base64'),
+      format: 'der',
+      type: 'pkcs8',
+    });
+    if (k.asymmetricKeyType !== 'ed25519') throw new Error('not ed25519');
+    return k;
+  } catch {
+    throw new Error('RECEIPT_ED25519_PRIVATE_KEY must be a base64 PKCS#8 DER Ed25519 private key');
+  }
+})();
 
 const need = (k: string): string => {
   const v = env[k];
@@ -87,7 +102,7 @@ const trade = new TradeEngine(okx, {
 });
 
 const sockets = new Map<string, WebSocket>();
-const receipts = new ReceiptStore(db, receiptKey);
+const receipts = new ReceiptStore(db, receiptKey, receiptSigningKey);
 const publicBaseUrl = env.PUBLIC_SERVER_URL || `http://127.0.0.1:${port}`;
 // The bot needs the runtime and the runtime needs the bot's notifier: bind lazily.
 let notifier: Notifier = { send: async () => undefined };

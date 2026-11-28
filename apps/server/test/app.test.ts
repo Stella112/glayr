@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { createHmac } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
@@ -186,7 +187,11 @@ describe('dev panel', () => {
 describe('GET /verify/:id (P1-4)', () => {
   it('valid receipt → 200; tampered signature → 409; unknown → 409; bad id → 400', async () => {
     const db = openDb(':memory:');
-    const receipts = new ReceiptStore(db, Buffer.from('44'.repeat(32), 'hex'));
+    const receipts = new ReceiptStore(
+      db,
+      Buffer.from('44'.repeat(32), 'hex'),
+      generateKeyPairSync('ed25519').privateKey,
+    );
     const sockets = new Map<string, WebSocket>();
     const rt = new GlayrRuntime({
       db,

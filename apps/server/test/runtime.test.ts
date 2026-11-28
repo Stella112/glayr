@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ServerToGlasses } from '@glayr/shared';
 import { openDb, setTrustedContact, type DB } from '../src/db.ts';
@@ -412,7 +413,7 @@ describe('signed receipts on Telegram messages (P1-4)', () => {
   const KEY = Buffer.from('33'.repeat(32), 'hex');
   let store: ReceiptStore;
   beforeEach(() => {
-    store = new ReceiptStore(db, KEY);
+    store = new ReceiptStore(db, KEY, generateKeyPairSync('ed25519').privateKey);
     const trade = new TradeEngine(ex, {
       heartbeatIntervalS: 30,
       windowS: 60,

@@ -1,9 +1,17 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, type DB } from '../src/db.ts';
-import { ReceiptStore, canonicalJson, signReceipt, verifySignature } from '../src/receipts.ts';
+import {
+  ReceiptStore,
+  canonicalJson,
+  signReceipt,
+  verifyReceiptEd25519,
+  verifySignature,
+} from '../src/receipts.ts';
 
 const KEY = Buffer.from('11'.repeat(32), 'hex');
 const OTHER = Buffer.from('22'.repeat(32), 'hex');
+const ED = generateKeyPairSync('ed25519').privateKey;
 
 describe('canonicalJson', () => {
   it('sorts keys at every level, so key order never changes the signature', () => {
@@ -49,7 +57,7 @@ describe('ReceiptStore', () => {
   let store: ReceiptStore;
   beforeEach(() => {
     db = openDb(':memory:');
-    store = new ReceiptStore(db, KEY);
+    store = new ReceiptStore(db, KEY, ED);
   });
 
   it('issues, stores and verifies a receipt by id and signature', () => {
@@ -93,5 +101,51 @@ describe('ReceiptStore', () => {
     expect(line).toContain(`Receipt #${r.id}`);
     expect(line).toContain(r.signature.slice(0, 12));
     expect(line).toContain(`http://127.0.0.1:8787/verify/${r.id}?sig=${r.signature}`);
+  });
+});
+
+describe('Ed25519 receipts (independently verifiable)', () => {
+  it('verifies with only the public key; any change fails', () => {
+    const db = openDb(':memory:');
+    const store = new ReceiptStore(db, KEY, ED);
+    const r = store.issue('release', { order: 'MOCK-1', verdict: 'PAID_MATCH' }, 1000);
+    const v = store.verify(r.id);
+    if (!v.valid) throw new Error('should be valid');
+    expect(v.sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(v.sha256).toBe(r.sha256);
+    const body = { kind: v.kind, createdAt: v.createdAt, payload: v.payload };
+    // A third party: public key PEM from the server, nothing else.
+    expect(verifyReceiptEd25519(v.publicKeyPem, body, v.ed25519)).toBe(true);
+    expect(
+      verifyReceiptEd25519(
+        v.publicKeyPem,
+        { ...body, payload: { order: 'MOCK-1', verdict: 'NO_CREDIT' } },
+        v.ed25519,
+      ),
+    ).toBe(false);
+    expect(
+      verifyReceiptEd25519(
+        v.publicKeyPem,
+        body,
+        v.ed25519.replace(/^./, (c) => (c === 'A' ? 'B' : 'A')),
+      ),
+    ).toBe(false);
+    const other = generateKeyPairSync('ed25519')
+      .publicKey.export({ type: 'spki', format: 'pem' })
+      .toString();
+    expect(verifyReceiptEd25519(other, body, v.ed25519)).toBe(false);
+  });
+
+  it('a row whose Ed25519 signature was removed fails verification', () => {
+    const db = openDb(':memory:');
+    const store = new ReceiptStore(db, KEY, ED);
+    const r = store.issue('sos', { evidence: 1 }, 1);
+    db.prepare('UPDATE receipts SET ed25519_sig = NULL WHERE id = ?').run(r.id);
+    expect(store.verify(r.id)).toEqual({ valid: false, reason: 'receipt was altered' });
+  });
+
+  it('refuses a non-Ed25519 signing key', () => {
+    const rsa = generateKeyPairSync('rsa', { modulusLength: 1024 }).privateKey;
+    expect(() => new ReceiptStore(openDb(':memory:'), KEY, rsa)).toThrow();
   });
 });

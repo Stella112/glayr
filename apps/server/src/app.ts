@@ -98,6 +98,12 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     });
   }
 
+  // Public half of the Ed25519 receipt key: lets anyone verify receipts without trusting this server.
+  app.get('/receipts/public-key', async (_req, reply) => {
+    if (!o.receipts) return reply.code(404).send({ error: 'receipts not enabled' });
+    return reply.type('text/plain; charset=utf-8').send(o.receipts.publicKeyPem);
+  });
+
   // P1-4: anyone holding a receipt message can check it. Payloads are masked when issued.
   app.get('/verify/:id', async (req, reply) => {
     if (!o.receipts) return reply.code(404).send({ valid: false, reason: 'receipts not enabled' });
