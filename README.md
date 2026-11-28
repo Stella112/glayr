@@ -103,6 +103,14 @@ pnpm --filter @glayr/miniapp build     # Mini App, served by the server at /
 Then send `/setup` (or `/pair <code>`) to your bot with the code shown on the glasses. The simulator does not emit
 wear status: use the dev panel at `http://127.0.0.1:8787/dev` (**SIMULATED SIGNAL**).
 
+## Glasses package (.ehpk)
+
+```bash
+pnpm --filter @glayr/glasses pack:release   # → glayr.ehpk, talks to wss://app.glayr.xyz/ws
+```
+
+The release build reads `apps/glasses/.env.release`; `app.release.json` whitelists only the Glayr server origin.
+
 ## Run the demo
 
 `docs/DEMO.md` has the script. Scripted parts drive the simulator through its automation port:

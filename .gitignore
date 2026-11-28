@@ -17,3 +17,4 @@ contracts/cache/
 contracts/broadcast/
 *.sqlite-wal
 *.sqlite-shm
+!apps/glasses/.env.release

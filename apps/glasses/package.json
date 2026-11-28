@@ -8,7 +8,8 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "pack": "pnpm build && evenhub pack app.json dist",
-    "simulate": "evenhub-simulator http://127.0.0.1:5191"
+    "simulate": "evenhub-simulator http://127.0.0.1:5191",
+    "pack:release": "vite build --mode release && evenhub pack app.release.json dist -o ../../glayr.ehpk"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "^0.0.16",
