@@ -44,6 +44,7 @@ import {
 } from './db.ts';
 import {
   detectScam,
+  type AccountClaim,
   type GuardContext,
   type GuardInput,
   type GuardResult,
@@ -156,6 +157,8 @@ export interface RuntimeDeps {
   publicBaseUrl?: string;
   /** P1-4 voice: opens a speech-to-text stream that reports final transcripts. */
   stt?: (onFinal: (text: string) => void) => SttStream;
+  /** Optional AI reader (Fortytwo): suggests account claims in a flagged message. Never decides anything. */
+  ai?: { readClaims(maskedText: string): Promise<string[]> };
 }
 
 const SHORT_FINDING: Record<string, string> = {
@@ -1171,6 +1174,23 @@ export class GlayrRuntime {
       now,
     );
 
+    // AI reading (optional): suggests claims the rules missed. It only widens which read-only checks run;
+    // risk stays rule-based and the exchange data decides each claim.
+    let aiAdded: AccountClaim[] = [];
+    if (this.d.ai) {
+      try {
+        const known = new Set<string>(guard.accountClaims);
+        const valid = new Set<string>(ACCOUNT_CLAIMS);
+        aiAdded = (await this.d.ai.readClaims(maskEvidence(msg.text, senderName))).filter(
+          (c): c is AccountClaim => valid.has(c) && !known.has(c),
+        );
+        guard.accountClaims.push(...aiAdded);
+        audit(this.d.db, 'ai', 'CLAIMS_SUGGESTED', { added: aiAdded }, now);
+      } catch (e) {
+        audit(this.d.db, 'ai', 'UNAVAILABLE', { error: (e as Error).message.slice(0, 80) }, now);
+      }
+    }
+
     let truth: TruthReport | undefined;
     if (guard.accountClaims.length > 0) {
       truth = await checkClaims(
@@ -1237,6 +1257,10 @@ export class GlayrRuntime {
       `⚠️ ${guard.risk} risk${guard.brand ? ` · claims to be ${guard.brand}` : ''}`,
       ...guard.reasons.map((r) => `• ${r}`),
     ];
+    if (aiAdded.length > 0)
+      lines.push(
+        `• AI reading (suggestion only): also claims ${aiAdded.map((c) => c.toLowerCase().replace(/_/g, ' ')).join(', ')}, checked below`,
+      );
     if (truth) {
       lines.push('', `Glayr checked ${truth.exchange}:`);
       for (const c of truth.claims)
@@ -2201,3 +2225,12 @@ export function voiceTradeCommand(text: string): 'disarm' | 'kill' | undefined {
   if (!m) return undefined;
   return m[1] === 'disarm' ? 'disarm' : 'kill';
 }
+
+const ACCOUNT_CLAIMS: readonly AccountClaim[] = [
+  'WITHDRAWAL_PENDING',
+  'ACCOUNT_FROZEN',
+  'UNAUTHORISED_LOGIN',
+  'FUNDS_AT_RISK',
+  'DEPOSIT_FAILED',
+  'UNAUTHORISED_POSITION',
+];

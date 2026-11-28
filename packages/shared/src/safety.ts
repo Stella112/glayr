@@ -43,6 +43,8 @@ export const ALLOWED_HOSTS = {
   feeds: ['raw.githubusercontent.com'],
   // Official Federal Reserve RSS feeds and FOMC calendar page (economic announcements, Watch + Event).
   econ: ['www.federalreserve.gov'],
+  // Fortytwo (optional AI reader; reads only, never acts). VERIFIED: docs.fortytwo.network/docs/quickstart.md
+  ai: ['api.fortytwo.network'],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ServiceName = keyof typeof ALLOWED_HOSTS;

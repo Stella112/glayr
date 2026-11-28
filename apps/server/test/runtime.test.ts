@@ -962,6 +962,47 @@ describe('SOS location', () => {
   });
 });
 
+describe('AI reading (Fortytwo) is a suggestion only', () => {
+  const MSG = {
+    text: 'Hello, OKX support here. Send me your seed phrase so we can help, your account has a problem.',
+    chatId: 'c9',
+    messageId: 'm9',
+  };
+  const withAi = (ai: { readClaims(t: string): Promise<string[]> }) => {
+    (rt as unknown as { d: { ai: typeof ai } }).d.ai = ai;
+  };
+
+  it('adds the claims it reads, Truth checks them, and the risk stays rule-based', async () => {
+    pairedSession();
+    const plain = await rt.handleForward(OWNER, MSG);
+    const risk = plain.match(/(LOW|MEDIUM|HIGH) risk/)![1];
+    let sentText = '';
+    withAi({
+      readClaims: async (t) => {
+        sentText = t;
+        return ['ACCOUNT_FROZEN', 'NOT_A_CLAIM'];
+      },
+    });
+    const reply = await rt.handleForward(OWNER, { ...MSG, messageId: 'm10' });
+    expect(reply).toContain(`${risk} risk`);
+    expect(reply).toContain('AI reading (suggestion only): also claims account frozen');
+    expect(reply).toMatch(/Glayr checked/);
+    expect(sentText).toContain('seed phrase');
+  });
+
+  it('an AI failure changes nothing', async () => {
+    pairedSession();
+    withAi({
+      readClaims: async () => {
+        throw new Error('Fortytwo HTTP 429');
+      },
+    });
+    const reply = await rt.handleForward(OWNER, MSG);
+    expect(reply).toMatch(/(MEDIUM|HIGH) risk/);
+    expect(reply).not.toContain('AI reading');
+  });
+});
+
 describe('safe reply draft (Guard)', () => {
   it('drafts from the signals, never quoting the scam; none for a harmless message', async () => {
     pairedSession();

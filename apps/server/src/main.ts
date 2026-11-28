@@ -14,6 +14,7 @@ import {
 import {
   OkxDemoAdapter,
   BinanceDemoAdapter,
+  FortytwoReader,
   PaystackTestAdapter,
   BscTestnetReader,
   fetchFedFeed,
@@ -179,7 +180,19 @@ const runtime = new GlayrRuntime({
           }),
       }
     : {}),
+  // Optional AI reader (Fortytwo): suggestions only; rules and exchange data decide.
+  ...(env.FORTYTWO_API_KEY
+    ? {
+        ai: new FortytwoReader({
+          apiKey: env.FORTYTWO_API_KEY,
+          ...(env.FORTYTWO_MODEL ? { model: env.FORTYTWO_MODEL } : {}),
+        }),
+      }
+    : {}),
 });
+console.log(
+  `[glayr] AI reader: ${env.FORTYTWO_API_KEY ? 'Fortytwo (suggestions only)' : 'off (no FORTYTWO_API_KEY)'}`,
+);
 
 // Trading safety policy from the Mini App, kept in a settings table and applied live.
 db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
