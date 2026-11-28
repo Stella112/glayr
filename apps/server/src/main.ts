@@ -116,6 +116,8 @@ const runtime = new GlayrRuntime({
   sendToGlasses: makeGlassesSender(sockets),
   trade,
   truthSource: okx,
+  placeOrder: (side, px, sz) => okx.placeLimit(side, px, sz),
+  bigOrderUsd: num('BIG_ORDER_USD', 500),
   wallet: new MockWalletHistoryAdapter(),
   ...(env.PAYSTACK_TEST_SECRET_KEY
     ? { payments: new PaystackTestAdapter(env.PAYSTACK_TEST_SECRET_KEY) }

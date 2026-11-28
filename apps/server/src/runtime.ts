@@ -120,6 +120,10 @@ export interface RuntimeDeps {
     }>;
     verify(reference: string): Promise<Record<string, unknown>>;
   };
+  /** Trade: place a limit order on the exchange (OKX demo). Returns the exchange order id. */
+  placeOrder?: (side: 'buy' | 'sell', px: string, sz: string) => Promise<string>;
+  /** Orders at or above this notional (USD) need a deliberate hold on the glasses. */
+  bigOrderUsd?: number;
   /** Paystack customer used as the demo buyer (its name is the MOCK payer name). */
   demoPayerEmail?: string;
   /** P1-4: signs away reports, verdicts, releases and SOS messages. */
@@ -948,6 +952,76 @@ export class GlayrRuntime {
     return { ok: true, message: 'Released (MOCK order/finish).' };
   }
 
+  // ── Orders with deliberate confirmation (Trade) ──────────────────────────────────────────────────────
+
+  private pendingOrder:
+    { side: 'buy' | 'sell'; px: string; sz: string; usd: number; expiresAt: number } | undefined;
+
+  /**
+   * /order buy|sell <size> <price>. Only while ARMED (orders live only while the glasses are worn). At or above
+   * bigOrderUsd the order waits for a 1.5 s hold on the glasses (30 s), otherwise it is placed at once.
+   */
+  async requestOrder(side: 'buy' | 'sell', sz: string, px: string): Promise<string> {
+    if (!this.d.placeOrder) return 'Orders are not available.';
+    const st = this.d.trade.status();
+    if (st.state !== 'ARMED')
+      return 'Arm first (/arm): Glayr only places orders while your glasses are on.';
+    const size = Number(sz);
+    const price = Number(px);
+    if (!(size > 0) || !(price > 0)) return 'Usage: /order buy 0.001 45000';
+    const usd = size * price;
+    const asset = st.asset.split('-')[0] ?? 'BTC';
+    const now = this.d.now();
+    if (usd >= (this.d.bigOrderUsd ?? 500)) {
+      this.pendingOrder = { side, px, sz, usd, expiresAt: now + 30_000 };
+      audit(this.d.db, 'trade', 'ORDER_CONFIRM_REQUESTED', { side, sz, px, usd }, now);
+      this.show({
+        screen: 'CONFIRM',
+        lines: copy.orderConfirm(
+          side,
+          sz,
+          asset,
+          Number(px).toLocaleString('en-US'),
+          usd.toFixed(0),
+        ),
+        mock: false,
+      });
+      return `Large order ($${usd.toFixed(0)}): hold on the glasses within 30 s to place it, or double tap to cancel.`;
+    }
+    return this.placeNow(side, sz, px, usd);
+  }
+
+  private async placeNow(
+    side: 'buy' | 'sell',
+    sz: string,
+    px: string,
+    usd: number,
+  ): Promise<string> {
+    const now = this.d.now();
+    try {
+      const id = await this.d.placeOrder!(side, px, sz);
+      audit(this.d.db, 'trade', 'ORDER_PLACED', { side, sz, px, usd, ordId: id }, now);
+      this.show({
+        screen: 'CONFIRM',
+        lines: copy.orderDone(true, `${side} ${sz} @ ${px}`),
+        mock: false,
+      });
+      return this.signed(
+        `Order placed on ${this.d.trade.status().exchange}: ${side} ${sz} @ ${px} (≈ $${usd.toFixed(2)}). Order id ${id}. It is cancelled automatically if your glasses come off.`,
+        'order',
+        { side, sz, px, ordId: id },
+      );
+    } catch (e) {
+      audit(this.d.db, 'trade', 'ORDER_FAILED', { side, sz, px, error: (e as Error).message }, now);
+      this.show({
+        screen: 'CONFIRM',
+        lines: copy.orderDone(false, (e as Error).message),
+        mock: false,
+      });
+      return `Order not placed: ${(e as Error).message}`;
+    }
+  }
+
   // ── Meet (P1-5) ──────────────────────────────────────────────────────────────────────────────────────
 
   private meetSession: MeetSession | undefined;
@@ -1149,6 +1223,30 @@ export class GlayrRuntime {
           this.notifyOwner(await this.arm());
         } else if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
         break;
+      case 'CONFIRM': {
+        const p = this.pendingOrder;
+        if (p && isHold) {
+          this.pendingOrder = undefined;
+          if (now > p.expiresAt || this.d.trade.status().state !== 'ARMED') {
+            this.show({
+              screen: 'CONFIRM',
+              lines: copy.orderDone(
+                false,
+                now > p.expiresAt ? 'Confirmation expired' : 'Not armed',
+              ),
+              mock: false,
+            });
+          } else {
+            audit(this.d.db, `tg:${s.tgUserId}`, 'ORDER_CONFIRMED_HOLD', { usd: p.usd }, now);
+            this.notifyOwner(await this.placeNow(p.side, p.sz, p.px, p.usd));
+          }
+        } else if (action === 'double_tap' || action === 'tap') {
+          if (p) audit(this.d.db, `tg:${s.tgUserId}`, 'ORDER_CANCELLED', { usd: p.usd }, now);
+          this.pendingOrder = undefined;
+          this.show(this.homeScreen());
+        }
+        break;
+      }
       case 'SOS_SENT':
       case 'MEET':
         if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());

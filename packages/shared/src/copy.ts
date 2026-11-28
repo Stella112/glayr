@@ -186,6 +186,26 @@ export const copy = {
 
   markedScam: (): Lines => ['MARKED AS SCAM', 'Block them in Telegram', 'Evidence saved'],
 
+  /** Big-order confirmation (Trade): a deliberate hold places it; nothing happens on its own. */
+  orderConfirm: (
+    side: 'buy' | 'sell',
+    size: string,
+    asset: string,
+    price: string,
+    usd: string,
+  ): Lines => [
+    clip(`CONFIRM ${side.toUpperCase()} ${size} ${asset}`, MAX_CHARS),
+    clip(`@ ${price} = $${usd}`, MAX_CHARS),
+    'Hold 1.5 s to place',
+    'Double tap: cancel',
+  ],
+
+  orderDone: (placed: boolean, detail: string): Lines => [
+    placed ? 'ORDER PLACED' : 'ORDER NOT PLACED',
+    clip(detail, MAX_CHARS),
+    'Live only while worn',
+  ],
+
   /** Glayr Watch (P1-2): new phishing sites on the public lists. The example is defanged ("[.]"). */
   watchAlert: (added: number, example?: string): Lines => [
     'WATCH · new scam sites',

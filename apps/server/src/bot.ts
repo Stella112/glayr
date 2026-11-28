@@ -24,6 +24,7 @@ const HELP = [
   '/contact — set your trusted contact for SOS',
   '/p2p 250000 Ada Okafor — open a demo P2P order [Bybit P2P: MOCK]',
   '/meet 25 0xSender… — wait for a tUSDT payment on BSC testnet',
+  '/order buy 0.001 45000 — OKX demo limit order (large ones need a hold on the glasses)',
   '',
   'Got a suspicious DM? Forward it here. Glayr checks it and shows the result on your glasses.',
   'Testnet / demo accounts only. Glayr never moves your funds, Stars or gifts.',
@@ -149,6 +150,16 @@ export function createBot(
     upsertUser(db, uid);
     setTrustedContact(db, ctx.from.id, uid);
     await ctx.reply('Trusted contact saved. A hold on any glasses alert sends them an SOS.');
+  });
+
+  bot.command('order', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const m = ctx.match.trim().match(/^(buy|sell)\s+(\d*\.?\d+)\s+(\d*\.?\d+)$/i);
+    if (!m) return void (await ctx.reply('Usage: /order buy 0.001 45000'));
+    await ctx.reply(
+      await runtime.requestOrder(m[1]!.toLowerCase() as 'buy' | 'sell', m[2]!, m[3]!),
+    );
   });
 
   bot.command('meet', async (ctx) => {

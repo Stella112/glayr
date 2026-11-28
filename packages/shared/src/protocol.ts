@@ -3,7 +3,8 @@
  * input, and render whatever screen the server sends. No exchange key or token ever reaches them.
  */
 
-export type ScreenName = 'PAIR' | 'HOME' | 'ALERT' | 'ORDER' | 'AWAY_REPORT' | 'SOS_SENT' | 'MEET';
+export type ScreenName =
+  'PAIR' | 'HOME' | 'ALERT' | 'ORDER' | 'AWAY_REPORT' | 'SOS_SENT' | 'MEET' | 'CONFIRM';
 
 /** Wear signal source. 'none' = the host emitted no device status (the simulator never does). */
 export type WearSource = 'device' | 'simulated' | 'none';

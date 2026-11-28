@@ -671,3 +671,81 @@ describe('spoken SOS code word (P1-4)', () => {
     });
   });
 });
+
+describe('orders with deliberate confirmation (Trade)', () => {
+  let placed: Array<[string, string, string]>;
+  beforeEach(() => {
+    placed = [];
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      placeOrder: async (side, px, sz) => {
+        placed.push([side, px, sz]);
+        return 'ORD-1';
+      },
+      bigOrderUsd: 500,
+    });
+  });
+  const armed = async () => {
+    const id = pairedSession();
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    expect(await rt.arm()).toMatch(/^ARMED/);
+    return id;
+  };
+
+  it('refuses orders while not armed', async () => {
+    pairedSession();
+    expect(await rt.requestOrder('buy', '0.001', '45000')).toMatch(/Arm first/);
+    expect(placed).toEqual([]);
+  });
+
+  it('small order is placed at once', async () => {
+    await armed();
+    expect(await rt.requestOrder('buy', '0.001', '45000')).toMatch(/Order placed/);
+    expect(placed).toEqual([['buy', '45000', '0.001']]);
+  });
+
+  it('big order waits for a hold on the glasses, then places', async () => {
+    const id = await armed();
+    expect(await rt.requestOrder('buy', '0.02', '45000')).toMatch(/hold on the glasses/);
+    expect(placed).toEqual([]);
+    expect(lastScreen()!.lines).toEqual([
+      'CONFIRM BUY 0.02 BTC',
+      '@ 45,000 = $900',
+      'Hold 1.5 s to place',
+      'Double tap: cancel',
+    ]);
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(placed).toEqual([['buy', '45000', '0.02']]);
+    expect(lastScreen()!.lines[0]).toBe('ORDER PLACED');
+  });
+
+  it('big order: double tap cancels; an expired confirmation never places', async () => {
+    const id = await armed();
+    await rt.requestOrder('sell', '0.02', '45000');
+    await rt.input(id, 'double_tap');
+    expect(placed).toEqual([]);
+    await rt.requestOrder('sell', '0.02', '45000');
+    clock += 31_000;
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(placed).toEqual([]);
+  });
+});
