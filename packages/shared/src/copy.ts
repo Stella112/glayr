@@ -128,6 +128,45 @@ export const copy = {
 
   sosNoContact: (): Lines => ['NO TRUSTED CONTACT', 'Set one with /contact'],
 
+  /**
+   * Glayr Meet (P1-5). `amount` and `from` arrive pre-formatted ("25", "0x1111…2222").
+   * State lines follow CLAUDE.md: "Arrived · final · right sender" / "Not final yet (2/12)" / "Wrong sender".
+   */
+  meet: (
+    amount: string,
+    from: string,
+    s:
+      | { state: 'WAITING' }
+      | { state: 'NOT_FINAL'; confirmations: number; required: number }
+      | { state: 'FINAL' }
+      | { state: 'WRONG_SENDER' }
+      | { state: 'WRONG_AMOUNT'; got: string },
+  ): Lines => {
+    const head = clip(`MEET · ${amount} tUSDT`, MAX_CHARS);
+    switch (s.state) {
+      case 'WAITING':
+        return [head, 'Waiting for payment', clip(`From ${from}`, MAX_CHARS), 'BSC testnet'];
+      case 'NOT_FINAL':
+        return [
+          head,
+          `Not final yet (${s.confirmations}/${s.required})`,
+          "Don't hand over yet",
+          'BSC testnet',
+        ];
+      case 'FINAL':
+        return [head, 'Arrived · final · right sender', 'OK to hand over', 'BSC testnet'];
+      case 'WRONG_SENDER':
+        return [head, 'Wrong sender', clip(`Expected ${from}`, MAX_CHARS), 'BSC testnet'];
+      case 'WRONG_AMOUNT':
+        return [
+          head,
+          clip(`Wrong amount: ${s.got} tUSDT`, MAX_CHARS),
+          "Don't hand over",
+          'BSC testnet',
+        ];
+    }
+  },
+
   /** Guard + Truth on one card: the claim and Glayr's finding in a single glance. */
   guardWithTruth: (brand: string | undefined, finding: string, mock: boolean): Lines => [
     `! Fake ${clip(brand ?? 'support', 14)} support`,
