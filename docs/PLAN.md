@@ -164,3 +164,9 @@ Order (CLAUDE.md §4 order; cut from the bottom if time runs short: Meet → Shi
 | 6   | **P1-5 Meet**: Foundry tUSDT (6 decimals) on chainId 97; block-scan watcher; confirmations; sender check; `MEET` screen                                                                                                       | `contracts/`, `packages/adapters/src/bsc.ts`, `engines/meet.ts`              | decoder + state tests                                                | fresh testnet-only deployer key in `.env`; faucet tBNB                                               |
 
 Gate 2: the full demo script (CLAUDE.md §10) runs end to end; `pnpm test` green.
+
+**P1-1 Mini App — live 2026-11-28:** `https://app.glayr.xyz` (Namecheap A record → Beam VPS; Caddy block with Let's
+Encrypt cert, `/dev` refused; SSH reverse tunnel `scripts/dev/tunnel.sh` to the server on the dev machine). Maris sent
+`/setup`, opened the Mini App in Telegram, saw the four steps (pairing ✓) and saved an SOS word: real initData accepted,
+`CODE_WORD_SET` in the audit log. Not built: Guard filter switches (all Guard checks stay on). Not yet timed: the
+"< 2 minutes for a fresh user" DoD.
