@@ -197,3 +197,32 @@ describe('GET /verify/:id (P1-4)', () => {
     await a.close();
   });
 });
+
+describe('Mini App static files', () => {
+  it('serves index and plain asset names only', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
+    const dir = mkdtempSync(join(tmpdir(), 'glayr-miniapp-'));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'index.html'), '<h1>Glayr</h1>');
+    writeFileSync(join(dir, 'assets', 'index-abc.js'), 'console.log(1)');
+    writeFileSync(join(dir, 'secret.txt'), 'nope');
+    const a = await buildApp({ runtime, sockets: new Map(), dev: false, miniAppDir: dir });
+    const idx = await a.inject({ method: 'GET', url: '/' });
+    expect(idx.statusCode).toBe(200);
+    expect(idx.headers['content-type']).toContain('text/html');
+    const js = await a.inject({ method: 'GET', url: '/assets/index-abc.js' });
+    expect(js.statusCode).toBe(200);
+    expect(js.headers['content-type']).toContain('javascript');
+    for (const bad of [
+      '/assets/..%2Fsecret.txt',
+      '/assets/secret.txt',
+      '/assets/missing.js',
+      '/secret.txt',
+    ]) {
+      expect((await a.inject({ method: 'GET', url: bad })).statusCode, bad).toBe(404);
+    }
+    await a.close();
+  });
+});

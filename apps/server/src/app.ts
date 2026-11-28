@@ -4,6 +4,8 @@
  *   `{ websocket: true }`, handler (socket: WebSocket, request), `injectWS` for tests.
  * VERIFIED: fastify addContentTypeParser with parseAs 'buffer' (node_modules/fastify/types/content-type-parser.d.ts).
  */
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import { parseGlassesMessage, type ServerToGlasses } from '@glayr/shared';
@@ -29,6 +31,8 @@ export interface AppOptions {
   receipts?: ReceiptStore;
   /** P1-1: Mini App API under /api (initData-authenticated). */
   miniApp?: MiniAppDeps;
+  /** Built Mini App (apps/miniapp/dist), served at / so it shares an origin with /api. */
+  miniAppDir?: string;
 }
 
 /** Sends a message to one glasses session if it is connected. */
@@ -62,6 +66,36 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
 
   app.get('/health', async () => ({ ok: true }));
   if (o.miniApp) registerMiniAppApi(app, o.miniApp);
+
+  if (o.miniAppDir) {
+    const dir = o.miniAppDir;
+    const TYPES: Record<string, string> = {
+      js: 'text/javascript; charset=utf-8',
+      css: 'text/css; charset=utf-8',
+      svg: 'image/svg+xml',
+      png: 'image/png',
+    };
+    app.get('/', async (_req, reply) => {
+      const p = join(dir, 'index.html');
+      if (!existsSync(p)) return reply.code(404).send({ error: 'Mini App not built' });
+      return reply
+        .type('text/html; charset=utf-8')
+        .header('cache-control', 'no-store')
+        .send(readFileSync(p));
+    });
+    // Only plain file names inside dist/assets: no paths, no traversal.
+    app.get('/assets/:file', async (req, reply) => {
+      const file = (req.params as { file: string }).file;
+      const ext = /^[\w.-]+\.(js|css|svg|png)$/.exec(file)?.[1];
+      const p = join(dir, 'assets', file);
+      if (!ext || file.includes('..') || !existsSync(p))
+        return reply.code(404).send({ error: 'not found' });
+      return reply
+        .type(TYPES[ext] ?? 'application/octet-stream')
+        .header('cache-control', 'public, max-age=31536000, immutable')
+        .send(readFileSync(p));
+    });
+  }
 
   // P1-4: anyone holding a receipt message can check it. Payloads are masked when issued.
   app.get('/verify/:id', async (req, reply) => {

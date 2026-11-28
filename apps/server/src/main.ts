@@ -81,7 +81,12 @@ const runtime = new GlayrRuntime({
   publicBaseUrl,
 });
 
-const { bot, notifier: botNotifier } = createBot(need('TELEGRAM_BOT_TOKEN'), runtime, db);
+const { bot, notifier: botNotifier } = createBot(
+  need('TELEGRAM_BOT_TOKEN'),
+  runtime,
+  db,
+  env.GLAYR_MINIAPP_URL || undefined,
+);
 notifier = botNotifier;
 
 /** Demo helper: two resting buy limits ~20 % below market, ~10 USDT each (same plan as the Phase 0 probe). */
@@ -103,6 +108,7 @@ const app = await buildApp({
   dev,
   devActions: { placeDemoOrders },
   receipts,
+  miniAppDir: resolve(import.meta.dirname, '../../miniapp/dist'),
   miniApp: {
     db,
     botToken: need('TELEGRAM_BOT_TOKEN'),

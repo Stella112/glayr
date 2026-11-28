@@ -5,7 +5,7 @@
  * VERIFIED: node_modules/@grammyjs/types (5.2.0) message.d.ts — Message.forward_origin (MessageOrigin),
  *   MessageOriginHiddenUser.sender_user_name, Contact.user_id; Bot API 10.5 MessageOrigin types user/hidden_user/chat/channel.
  */
-import { Bot } from 'grammy';
+import { Bot, InlineKeyboard } from 'grammy';
 import type { MessageOrigin } from 'grammy/types';
 import { setTrustedContact, upsertUser, type DB } from './db.ts';
 import type { GuardInput } from './engines/guard.ts';
@@ -14,6 +14,7 @@ import type { GlayrRuntime, Notifier } from './runtime.ts';
 const HELP = [
   'Glayr — your phone can be faked, your glasses can’t.',
   '',
+  '/setup — open the Glayr setup app (pair, OKX demo key, SOS word)',
   '/pair 123456 — pair the code shown on your glasses',
   '/status — what Glayr is doing now',
   '/arm — orders stay live only while your glasses are on',
@@ -58,6 +59,8 @@ export function createBot(
   token: string,
   runtime: GlayrRuntime,
   db: DB,
+  /** HTTPS URL of the Mini App (P1-1). Without it /setup explains how to pair by command instead. */
+  miniAppUrl?: string,
 ): { bot: Bot; notifier: Notifier } {
   const bot = new Bot(token);
   const notifier: Notifier = {
@@ -79,6 +82,14 @@ export function createBot(
     await ctx.reply(HELP);
   });
   bot.command('help', (ctx) => ctx.reply(HELP));
+  bot.command('setup', async (ctx) => {
+    if (!miniAppUrl)
+      return void (await ctx.reply('Setup app is not online yet. Use /pair <code> for now.'));
+    // VERIFIED: node_modules grammy convenience/keyboard.d.ts — InlineKeyboard.webApp(text, url)
+    await ctx.reply('Set up Glayr in four short steps:', {
+      reply_markup: new InlineKeyboard().webApp('Open Glayr setup', miniAppUrl),
+    });
+  });
 
   bot.command('pair', async (ctx) => {
     if (!ctx.from) return;
