@@ -13,6 +13,16 @@ export type ClaimResult = 'DISPROVED' | 'NOT_CHECKABLE' | 'CHECK_FAILED';
 
 export type TruthVerdict = 'CLAIM_FALSE' | 'ACCOUNT_FINE' | 'UNKNOWN';
 
+/**
+ * How the evidence relates to the claim:
+ * CONTRADICTED = evidence disproves it · VERIFIED = evidence supports it · UNVERIFIED = Glayr cannot check it now ·
+ * STALE = the exchange is unreachable, so this is the last successful check (kept at most maxStaleMs, with its age).
+ */
+export type ClaimStatus = 'VERIFIED' | 'CONTRADICTED' | 'UNVERIFIED' | 'STALE';
+
+/** Last successful checks older than this are not reused. */
+export const TRUTH_MAX_STALE_MS = 10 * 60_000;
+
 export interface TruthSource {
   readonly label: string;
   checkReady(): Promise<{ ok: true } | { ok: false; reason: string; detail: string }>;
@@ -35,7 +45,15 @@ export class MockWalletHistoryAdapter implements WalletHistoryAdapter {
 
 export interface TruthReport {
   verdict: TruthVerdict;
-  claims: Array<{ claim: AccountClaim; result: ClaimResult; finding: string; mock: boolean }>;
+  claims: Array<{
+    claim: AccountClaim;
+    result: ClaimResult;
+    status: ClaimStatus;
+    finding: string;
+    mock: boolean;
+    /** When the evidence was read (older than checkedAt only for STALE). */
+    evidenceAt: number;
+  }>;
   usesMock: boolean;
   exchange: string;
   checkedAt: number;
@@ -43,13 +61,30 @@ export interface TruthReport {
 
 const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
+type ClaimOut = Omit<TruthReport['claims'][number], 'status' | 'evidenceAt'>;
+
+function statusOf(c: ClaimOut): ClaimStatus {
+  if (c.result === 'DISPROVED') return 'CONTRADICTED';
+  if (
+    c.claim === 'WITHDRAWAL_PENDING' &&
+    c.result === 'NOT_CHECKABLE' &&
+    /pending/.test(c.finding)
+  ) {
+    return 'VERIFIED'; // the wallet history shows a pending withdrawal: the claim matches the account
+  }
+  return 'UNVERIFIED';
+}
+
 export async function checkClaims(
   claims: readonly AccountClaim[],
   src: TruthSource,
   wallet: WalletHistoryAdapter,
   now: number,
+  /** The previous report for this user: reused as STALE when the exchange cannot be read now. */
+  previous?: TruthReport,
+  maxStaleMs: number = TRUTH_MAX_STALE_MS,
 ): Promise<TruthReport> {
-  const out: TruthReport['claims'] = [];
+  const out: ClaimOut[] = [];
   let accessOk = false;
   let accessDetail = '';
   try {
@@ -133,6 +168,21 @@ export async function checkClaims(
 
   const disproved = out.some((c) => c.result === 'DISPROVED');
   const failed = out.some((c) => c.result === 'CHECK_FAILED');
+
+  const withStatus: TruthReport['claims'] = out.map((c) => {
+    if (c.result === 'CHECK_FAILED' && previous && now - previous.checkedAt <= maxStaleMs) {
+      const old = previous.claims.find((p) => p.claim === c.claim && p.status !== 'STALE');
+      if (old) {
+        const mins = Math.max(1, Math.round((now - old.evidenceAt) / 60_000));
+        return {
+          ...old,
+          status: 'STALE',
+          finding: `${old.finding} (as of ${mins} min ago; exchange unreachable now)`,
+        };
+      }
+    }
+    return { ...c, status: statusOf(c), evidenceAt: now };
+  });
   const verdict: TruthVerdict =
     out.length === 0
       ? accessOk && balancesOk
@@ -144,8 +194,8 @@ export async function checkClaims(
 
   return {
     verdict,
-    claims: out,
-    usesMock: out.some((c) => c.mock),
+    claims: withStatus,
+    usesMock: withStatus.some((c) => c.mock),
     exchange: src.label,
     checkedAt: now,
   };

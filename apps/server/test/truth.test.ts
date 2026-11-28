@@ -88,3 +88,49 @@ describe('checkClaims', () => {
     expect(r.verdict).toBe('UNKNOWN');
   });
 });
+
+describe('claim status: verified / contradicted / unverified / stale', () => {
+  const down = okSource({
+    checkReady: async () => ({ ok: false, reason: 'EXCHANGE_UNREACHABLE', detail: 'timeout' }),
+  });
+
+  it('disproved → CONTRADICTED; pending withdrawal found → VERIFIED; login → UNVERIFIED', async () => {
+    const a = await checkClaims(
+      ['WITHDRAWAL_PENDING', 'UNAUTHORISED_LOGIN'],
+      okSource(),
+      mockWallet,
+      NOW,
+    );
+    expect(a.claims.map((c) => [c.claim, c.status])).toEqual([
+      ['WITHDRAWAL_PENDING', 'CONTRADICTED'],
+      ['UNAUTHORISED_LOGIN', 'UNVERIFIED'],
+    ]);
+    const pending: WalletHistoryAdapter = { isMock: true, pendingWithdrawals: async () => 1 };
+    const b = await checkClaims(['WITHDRAWAL_PENDING'], okSource(), pending, NOW);
+    expect(b.claims[0]!.status).toBe('VERIFIED');
+  });
+
+  it('exchange down with a recent good check → STALE with its age; too old → UNVERIFIED', async () => {
+    const good = await checkClaims(['ACCOUNT_FROZEN'], okSource(), mockWallet, NOW);
+    const later = await checkClaims(['ACCOUNT_FROZEN'], down, mockWallet, NOW + 5 * 60_000, good);
+    expect(later.claims[0]).toMatchObject({
+      status: 'STALE',
+      result: 'DISPROVED',
+      evidenceAt: NOW,
+    });
+    expect(later.claims[0]!.finding).toMatch(/as of 5 min ago/);
+    const tooLate = await checkClaims(
+      ['ACCOUNT_FROZEN'],
+      down,
+      mockWallet,
+      NOW + 20 * 60_000,
+      good,
+    );
+    expect(tooLate.claims[0]).toMatchObject({ status: 'UNVERIFIED', result: 'CHECK_FAILED' });
+  });
+
+  it('no previous check and the exchange is down → UNVERIFIED', async () => {
+    const r = await checkClaims(['FUNDS_AT_RISK'], down, mockWallet, NOW);
+    expect(r.claims[0]!.status).toBe('UNVERIFIED');
+  });
+});

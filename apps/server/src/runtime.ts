@@ -162,6 +162,8 @@ export class GlayrRuntime {
   private refusedShownUntil = 0;
   /** What the ALERT screen is showing: a Guard/Truth card (tap = mark scam) or Watch news (tap = back). */
   private alertKind: 'guard' | 'watch' = 'guard';
+  /** Last Truth report: reused as STALE (with its age) when the exchange cannot be read. */
+  private lastTruth: TruthReport | undefined;
   private readonly d: RuntimeDeps;
   private readonly p2p: BybitP2PMockAdapter;
 
@@ -609,7 +611,14 @@ export class GlayrRuntime {
 
     let truth: TruthReport | undefined;
     if (guard.accountClaims.length > 0) {
-      truth = await checkClaims(guard.accountClaims, this.d.truthSource, this.d.wallet, now);
+      truth = await checkClaims(
+        guard.accountClaims,
+        this.d.truthSource,
+        this.d.wallet,
+        now,
+        this.lastTruth,
+      );
+      this.lastTruth = truth;
       saveVerdict(this.d.db, 'truth', msg.messageId, truth.verdict, truth.claims, now);
       audit(
         this.d.db,
@@ -629,11 +638,16 @@ export class GlayrRuntime {
 
     // Glasses: one card with the claim and Glayr's finding.
     const disproved = truth?.claims.find((c) => c.result === 'DISPROVED');
+    const verified = truth?.claims.find((c) => c.status === 'VERIFIED');
     const finding = disproved
-      ? (SHORT_FINDING[disproved.claim] ?? 'Claim not found')
-      : truth
-        ? 'Glayr could not check'
-        : (guard.reasons[0] ?? 'Looks like a scam');
+      ? disproved.status === 'STALE'
+        ? `${SHORT_FINDING[disproved.claim] ?? 'Claim not found'} (old)`
+        : (SHORT_FINDING[disproved.claim] ?? 'Claim not found')
+      : verified
+        ? 'Claim matches account'
+        : truth
+          ? 'Glayr could not check'
+          : (guard.reasons[0] ?? 'Looks like a scam');
     const mock = Boolean(disproved?.mock);
     this.show({ screen: 'ALERT', lines: copy.guardWithTruth(guard.brand, finding, mock), mock });
     // DoD "glasses alert within 5 s of the forward". Telegram's `date` has 1 s resolution.
@@ -655,7 +669,7 @@ export class GlayrRuntime {
     if (truth) {
       lines.push('', `Glayr checked ${truth.exchange}:`);
       for (const c of truth.claims)
-        lines.push(`• ${c.finding}${c.mock ? ' [MOCK: wallet history]' : ''}`);
+        lines.push(`• [${c.status}] ${c.finding}${c.mock ? ' [MOCK: wallet history]' : ''}`);
       lines.push('Glayr can disprove claims; it cannot prove who is messaging you.');
     }
     lines.push(
@@ -671,7 +685,13 @@ export class GlayrRuntime {
         ? {
             verdict: truth.verdict,
             usesMock: truth.usesMock,
-            claims: truth.claims.map((c) => ({ claim: c.claim, result: c.result, mock: c.mock })),
+            claims: truth.claims.map((c) => ({
+              claim: c.claim,
+              result: c.result,
+              status: c.status,
+              evidenceAt: c.evidenceAt,
+              mock: c.mock,
+            })),
           }
         : null,
     });
