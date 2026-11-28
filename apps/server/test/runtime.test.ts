@@ -839,3 +839,40 @@ describe('dispute evidence pack (Release)', () => {
     expect(store.verify(receipt.id)).toMatchObject({ valid: true, kind: 'dispute_pack' });
   });
 });
+
+describe('SOS location', () => {
+  it('asks the glasses once, sends the contact a map link, never logs coordinates', async () => {
+    const id = pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    await rt.sos();
+    const ask = glasses.filter((g) => g.msg.type === 'locate').at(-1)!.msg as { requestId: string };
+    expect(ask.requestId).toMatch(/^[0-9a-f]{16}$/);
+    rt.location(id, { requestId: 'wrong', available: true, lat: 1, lon: 1 });
+    rt.location(id, {
+      requestId: ask.requestId,
+      available: true,
+      lat: 6.524379,
+      lon: 3.379206,
+      accuracyM: 12.4,
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    const msg = sent.filter((s) => s.to === CONTACT).at(-1)!.text;
+    expect(msg).toMatch(/6\.52438, 3\.37921 \(±12 m\)/);
+    expect(msg).toMatch(/openstreetmap\.org/);
+    expect(JSON.stringify(db.prepare('SELECT details_json FROM audit').all())).not.toMatch(
+      /6\.52|3\.37/,
+    );
+  });
+
+  it('no location from the host → the contact is told it is unavailable', async () => {
+    const id = pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    await rt.sos();
+    const ask = glasses.filter((g) => g.msg.type === 'locate').at(-1)!.msg as { requestId: string };
+    rt.location(id, { requestId: ask.requestId, available: false });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(sent.filter((s) => s.to === CONTACT).at(-1)!.text).toMatch(
+      /not available on this device/,
+    );
+  });
+});

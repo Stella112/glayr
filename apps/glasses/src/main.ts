@@ -18,6 +18,7 @@ import {
   OsEventTypeList,
   EventSourceType,
   AudioInputSource,
+  AppLocationAccuracy,
 } from '@evenrealities/even_hub_sdk';
 import {
   copy,
@@ -137,6 +138,27 @@ async function connect(): Promise<void> {
       render(msg.lines);
     } else if (msg.type === 'mic') {
       setMic(msg.on);
+    } else if (msg.type === 'locate') {
+      // SOS only. VERIFIED: even_hub_sdk index.d.ts getAppLocation(options?) → AppLocation | null
+      // (latitude, longitude, accuracy?); "location" permission in app.json.
+      const requestId = msg.requestId;
+      void bridge
+        .getAppLocation({ accuracy: AppLocationAccuracy.High, timeoutMs: 5000 })
+        .then((loc) =>
+          send(
+            loc
+              ? {
+                  type: 'location',
+                  requestId,
+                  available: true,
+                  lat: loc.latitude,
+                  lon: loc.longitude,
+                  ...(loc.accuracy !== undefined ? { accuracyM: loc.accuracy } : {}),
+                }
+              : { type: 'location', requestId, available: false },
+          ),
+        )
+        .catch(() => send({ type: 'location', requestId, available: false }));
     }
   };
   ws.onclose = () => {

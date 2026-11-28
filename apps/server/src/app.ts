@@ -137,6 +137,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
         if (!sessionId) return;
         if (msg.type === 'presence') void o.runtime.presence(sessionId, msg.isWearing, msg.source);
         else if (msg.type === 'input') void o.runtime.input(sessionId, msg.action);
+        else if (msg.type === 'location') o.runtime.location(sessionId, msg);
       });
       socket.on('close', () => {
         if (sessionId) {

@@ -10,8 +10,20 @@
     {
       "name": "network",
       "desc": "Connects only to the Glayr server, which checks your exchange, bank webhook and messages.",
-      "whitelist": ["http://127.0.0.1:8787"]
+      "whitelist": [
+        "http://127.0.0.1:8787"
+      ]
+    },
+    {
+      "name": "g2-microphone",
+      "desc": "Listens only while you have an SOS word set, so saying it in your own voice can send an SOS. Audio is never stored."
+    },
+    {
+      "name": "location",
+      "desc": "Read once, only when you send an SOS, so your trusted contact knows where you are."
     }
   ],
-  "supported_languages": ["en"]
+  "supported_languages": [
+    "en"
+  ]
 }

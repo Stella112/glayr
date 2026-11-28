@@ -18,13 +18,24 @@ export type InputSource = 'temple' | 'ring' | 'unknown';
 export type GlassesToServer =
   | { type: 'hello'; sessionId?: string }
   | { type: 'presence'; isWearing: boolean | null; source: WearSource; ts: number }
-  | { type: 'input'; action: InputAction; source: InputSource; ts: number };
+  | { type: 'input'; action: InputAction; source: InputSource; ts: number }
+  /** Answer to {type:'locate'}: one reading, or available:false. Sent only during an SOS. */
+  | {
+      type: 'location';
+      requestId: string;
+      available: boolean;
+      lat?: number;
+      lon?: number;
+      accuracyM?: number;
+    };
 
 export type ServerToGlasses =
   | { type: 'session'; sessionId: string; paired: boolean }
   | { type: 'screen'; screen: ScreenName; lines: readonly string[]; mock: boolean }
   /** Turn the glasses microphone on/off (P1-4 spoken SOS word). Audio then flows as binary frames. */
-  | { type: 'mic'; on: boolean };
+  | { type: 'mic'; on: boolean }
+  /** SOS only: ask the glasses' host app for one location reading. */
+  | { type: 'locate'; requestId: string };
 
 /** SDK AudioSpeakerRole ("self" | "other" | "unknown"); the simulator always reports "unknown". */
 export type SpeakerRole = 'self' | 'other' | 'unknown';
@@ -94,6 +105,27 @@ export function parseGlassesMessage(raw: string): GlassesToServer | null {
           : 'unknown',
         ts: Number(o.ts) || 0,
       };
+    case 'location': {
+      if (typeof o.requestId !== 'string' || o.requestId.length > 64) return null;
+      const lat = Number(o.lat);
+      const lon = Number(o.lon);
+      const ok =
+        o.available === true &&
+        Number.isFinite(lat) &&
+        Number.isFinite(lon) &&
+        Math.abs(lat) <= 90 &&
+        Math.abs(lon) <= 180;
+      if (!ok) return { type: 'location', requestId: o.requestId, available: false };
+      const acc = Number(o.accuracyM);
+      return {
+        type: 'location',
+        requestId: o.requestId,
+        available: true,
+        lat,
+        lon,
+        ...(Number.isFinite(acc) && acc >= 0 ? { accuracyM: acc } : {}),
+      };
+    }
     default:
       return null;
   }

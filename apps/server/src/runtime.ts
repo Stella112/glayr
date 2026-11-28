@@ -1305,7 +1305,62 @@ export class GlayrRuntime {
     audit(this.d.db, 'sos', 'SENT', { evidence: a?.evidenceId }, now);
     this.show({ screen: 'SOS_SENT', lines: copy.sosSent(), mock: false });
     this.notifyOwner('SOS sent to your trusted contact.');
+    this.requestSosLocation(row.c);
     return true;
+  }
+
+  // ── SOS location: read once, only during an SOS; coordinates are never logged ──────────────────────
+
+  private sosLocation:
+    { requestId: string; contact: number; timer: ReturnType<typeof setTimeout> } | undefined;
+
+  private requestSosLocation(contact: number): void {
+    const target = [...this.connected].find((id) => this.sessions.get(id)?.tgUserId);
+    if (!target) {
+      void this.d.notifier
+        .send(contact, '📍 Location: not available (glasses not connected).')
+        .catch(() => undefined);
+      return;
+    }
+    if (this.sosLocation) clearTimeout(this.sosLocation.timer);
+    const requestId = randomBytes(8).toString('hex');
+    const timer = setTimeout(() => {
+      if (this.sosLocation?.requestId !== requestId) return;
+      this.sosLocation = undefined;
+      audit(this.d.db, 'sos', 'LOCATION_UNAVAILABLE', { reason: 'timeout' }, this.d.now());
+      void this.d.notifier
+        .send(contact, '📍 Location: not available (no answer from the phone).')
+        .catch(() => undefined);
+    }, 10_000);
+    this.sosLocation = { requestId, contact, timer };
+    this.d.sendToGlasses(target, { type: 'locate', requestId });
+  }
+
+  /** The glasses' answer to a locate request. */
+  location(
+    sessionId: string,
+    m: { requestId: string; available: boolean; lat?: number; lon?: number; accuracyM?: number },
+  ): void {
+    const p = this.sosLocation;
+    if (!p || p.requestId !== m.requestId || !this.sessions.get(sessionId)?.tgUserId) return;
+    clearTimeout(p.timer);
+    this.sosLocation = undefined;
+    if (!m.available || m.lat === undefined || m.lon === undefined) {
+      audit(this.d.db, 'sos', 'LOCATION_UNAVAILABLE', { reason: 'host' }, this.d.now());
+      void this.d.notifier
+        .send(p.contact, '📍 Location: not available on this device.')
+        .catch(() => undefined);
+      return;
+    }
+    const lat = m.lat.toFixed(5);
+    const lon = m.lon.toFixed(5);
+    audit(this.d.db, 'sos', 'LOCATION_SHARED', { accuracyM: m.accuracyM ?? null }, this.d.now());
+    void this.d.notifier
+      .send(
+        p.contact,
+        `📍 Location of your contact: ${lat}, ${lon}${m.accuracyM !== undefined ? ` (±${Math.round(m.accuracyM)} m)` : ''}\nhttps://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}`,
+      )
+      .catch(() => undefined);
   }
 
   // ── input from the glasses ───────────────────────────────────────────────────────────────────────────
