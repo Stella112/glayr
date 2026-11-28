@@ -1,22 +1,185 @@
 # Glayr
 
-> Your phone can be faked. Your glasses can't.
+> **Your phone can be faked. Your glasses can't.**
 
-Money-safety app for crypto users, living in Telegram and on Even Realities G2 glasses.
-Built for the Heads Up: Even Realities Hackathon (Tracks 03 + 01 + Best Telegram integration).
+Glayr is a money-safety app for crypto users that lives in **Telegram** and on **Even Realities G2** smart glasses.
+Whenever money is at risk, the glasses show one line of truth taken straight from the exchange, the payment
+provider or the public scam lists — never from a screenshot, a caller or a chat message.
 
-**Status: Phase 0 (feasibility).** Testnet / demo / sandbox only — no real funds, ever.
+Built for the **Heads Up: Even Realities Hackathon** (DoraHacks) · Tracks: **03 Exchanges & Stocks** (main),
+**01 Messaging & News**, **Best Telegram integration**.
 
-Full README (setup, real-vs-mock table, safety, prior work) is written in Phase 3. See `CLAUDE.md` for scope.
+> **Testnet, demo and sandbox only.** Glayr never touches real funds. A startup guard refuses to boot against
+> any mainnet host, live payment key or withdraw-capable exchange key.
 
-## Dev
+---
 
-```powershell
+## The problem
+
+Crypto users lose money in moments where the only "proof" is something a phone shows them:
+
+- a **fake support agent** DMs them ("your withdrawal is pending, act now");
+- a **P2P buyer** sends a **fake payment screenshot** and asks the seller to release;
+- an **open order** keeps running while they are away from the screen;
+- a **lookalike admin** joins a group and starts DMing members.
+
+Everything on the phone can be forged. Glayr moves the final check to a second, independent screen — the glasses —
+and fills it only with facts from the source of truth.
+
+## What Glayr does
+
+Every money action passes two checks: **Presence** (the user is really there: glasses worn) and **Proof** (facts
+from the exchange, the payment provider, or public scam lists).
+
+| #    | Feature                                                                                                                                                                                                                                                       | Status                                         |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| P0-1 | **Trade — presence-locked orders.** The exchange's own dead-man's switch (OKX `cancel-all-after`) is heartbeated only while the glasses are worn. Glasses off, phone dead, server killed → the exchange cancels open orders by itself. Back on → away report. | ✅ live on OKX demo                            |
+| P0-2 | **Guard — scam DMs.** Forward a suspicious message to the bot: staff impersonation, first-contact rule, homoglyph names, script phrases, urgency + money, scam-list links. Glasses alert in ~3 s; evidence kept (masked).                                     | ✅ live in Telegram                            |
+| P0-3 | **Truth — account claims.** "Your withdrawal is pending" → Glayr checks the real exchange account and answers "Glayr found no pending withdrawal".                                                                                                            | ✅ OKX demo reads + **MOCK** wallet history    |
+| P0-4 | **Release — P2P proof of payment.** Release only when the real payment arrived, for the exact amount, from the right name, with a never-used reference. Hold 1.5 s to release.                                                                                | ✅ Paystack test payments + **MOCK** Bybit P2P |
+| P0-5 | **Glasses app** — pairing, HOME / ALERT / ORDER / AWAY_REPORT / SOS screens, tap / double-tap / swipe / hold.                                                                                                                                                 | ✅ in the Even Hub simulator                   |
+| P0-6 | **Telegram bot** — `/setup /pair /status /arm /disarm /kill /contact /p2p /help`.                                                                                                                                                                             | ✅ live                                        |
+| P1-1 | **Mini App setup** at `https://app.glayr.xyz` — pair, OKX demo key (withdraw refused, AES-256-GCM at rest), trusted contact, SOS code word. Telegram `initData` validated server-side.                                                                        | ✅ live in Telegram                            |
+| P1-2 | **Watch — scam news.** Daily ingest of ScamSniffer + MetaMask phishing lists (471k sites) into SQLite; Guard checks links against them; new sites → one glasses line + Telegram post.                                                                         | ✅ ingest live                                 |
+| P1-3 | **Shield — groups.** A new member whose name/username imitates an admin is flagged with a one-tap Ban for admins.                                                                                                                                             | ✅ built + tested (live group test pending)    |
+| P1-4 | **SOS + signed receipts.** Hold on an alert → trusted contact gets an SOS with the evidence. Every verdict, release, away report and SOS carries an HMAC-SHA256 receipt checkable at `/verify/:id`.                                                           | ✅ SOS live · receipts built                   |
+| P1-5 | **Meet — in-person payment check** (BSC testnet tUSDT).                                                                                                                                                                                                       | ⏳ not built                                   |
+
+Not built (out of time): speech-to-text, spoken SOS code word, voice orders, two-key ring+temple confirm (the
+simulator does not report the long-press source), Guard filter switches, Glayr Event / Record (P2).
+
+## Architecture
+
+```
+[G2 glasses] ⇄ BLE ⇄ [Even app WebView: apps/glasses]           [Telegram Mini App: apps/miniapp]
+                              │ WebSocket (presence, input)                 │ HTTPS + initData
+                              ▼                                             ▼
+                 [Glayr server: apps/server — Fastify, SQLite, grammY bot] ◀── https://app.glayr.xyz
+   engines: trade · guard · truth · release · watch · shield · sos · receipts
+   adapters: OKX demo · Binance demo · Paystack test · Bybit P2P MOCK · ScamSniffer/MetaMask feeds
+                              │
+          OKX demo API · Paystack test API · Telegram Bot API · raw.githubusercontent.com
+```
+
+- Glasses and Mini App are **thin clients**: no exchange key, token or secret ever reaches them. All decisions are
+  made on the server and written to an `audit` table.
+- Public URL: a Caddy site on a VPS proxies `app.glayr.xyz` over an SSH reverse tunnel to the server
+  (`scripts/dev/tunnel.sh`); `/dev` is refused publicly.
+
+Repo: `apps/{server,glasses,miniapp}` · `packages/{shared,adapters}` · `fixtures/` (real sandbox responses,
+secrets stripped) · `docs/` (plan, evidence, unverified list).
+
+## Setup (clone → simulator)
+
+Requirements: Node ≥ 20 (tested on Node 26), pnpm 10, Windows/macOS/Linux.
+
+```bash
+git clone <this-repo-url> glayr && cd glayr
 pnpm install
+cp .env.example .env          # then fill it in locally (never commit it)
+pnpm test                     # ~400 unit tests; live sandbox tests skip without keys
+```
+
+Fill `.env` (see `.env.example` for every variable):
+
+| Variable                                       | What                                                                    |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `TELEGRAM_BOT_TOKEN`                           | from @BotFather                                                         |
+| `OKX_DEMO_API_KEY` / `_SECRET` / `_PASSPHRASE` | OKX **demo trading** key with Read + Trade only (withdraw is refused)   |
+| `PAYSTACK_TEST_SECRET_KEY`                     | `sk_test_…` (live keys are refused at boot)                             |
+| `MASTER_KEY`, `RECEIPT_HMAC_KEY`               | 64 hex chars each (32 random bytes); the server refuses to boot without |
+| `PUBLIC_SERVER_URL`, `GLAYR_MINIAPP_URL`       | your HTTPS URL (needed for the Mini App and receipt links)              |
+| `TRADE_HEARTBEAT_INTERVAL_S`, `TRADE_WINDOW_S` | defaults 30 / 60 (OKX accepts a 10–120 s window)                        |
+
+Run (three terminals):
+
+```bash
+pnpm --filter @glayr/server dev        # server + bot on 127.0.0.1:8787 (dev panel: /dev)
+pnpm --filter @glayr/glasses dev       # glasses app on 127.0.0.1:5191
+pnpm --filter @glayr/glasses exec evenhub-simulator http://127.0.0.1:5191 --automation-port 9898
+pnpm --filter @glayr/miniapp build     # Mini App, served by the server at /
+```
+
+Then send `/setup` (or `/pair <code>`) to your bot with the code shown on the glasses. The simulator does not emit
+wear status: use the dev panel at `http://127.0.0.1:8787/dev` (**SIMULATED SIGNAL**).
+
+## Run the demo
+
+`docs/DEMO.md` has the script. Scripted parts drive the simulator through its automation port:
+
+```bash
+bash scripts/demo/step2-trade.sh       # glasses on → ARMED, 2 OKX demo orders → off → cancelled by OKX → away report
+```
+
+## What is real vs mocked
+
+| Part                                  | Status                                                                                                     |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| OKX demo trading, `cancel-all-after`  | **Real** (OKX demo account; verified: glasses off → 0 open orders; server killed → OKX cancelled in ~60 s) |
+| Binance USDⓈ-M demo futures           | Adapter + Phase 0 probe only; not wired into the live flow                                                 |
+| Telegram bot, forwards, Mini App      | **Real** (Bot API 10.5)                                                                                    |
+| Guard detector                        | **Real**, deterministic (no LLM); 20+ labelled synthetic samples                                           |
+| Truth: orders, positions, balances    | **Real** OKX demo reads                                                                                    |
+| Truth: withdrawal/deposit history     | **MOCK** (wallet history is mainnet-only on OKX)                                                           |
+| Release: payment                      | **Real** Paystack test-mode payment, verified with Paystack                                                |
+| Release: payer name                   | **MOCK** (Paystack customer record, standing in for the bank sender name that only DVA transfers carry)    |
+| Release: P2P order + release          | **MOCK** (Bybit P2P needs General Advertiser status and has no testnet; field names copied from the docs)  |
+| Watch lists                           | **Real** public lists, fetched daily                                                                       |
+| Shield                                | **Real** Bot API calls                                                                                     |
+| Receipts                              | **Real** HMAC-SHA256                                                                                       |
+| Glasses on/off, speaker, press source | **SIMULATED SIGNAL** (the simulator does not emit them)                                                    |
+
+Every mocked step shows a `MOCK` tag on the glasses and in Telegram.
+
+## Safety
+
+- **Testnet-only guard** (`packages/shared/src/safety.ts`, unit-tested): refuses to boot if any configured host is
+  not an allowlisted demo/testnet host; refuses `fapi.binance.com`, OKX calls without the demo header, `sk_live_`
+  Paystack keys and any chain other than BSC testnet (97).
+- **No withdraw keys.** OKX keys are checked against `account/config` and refused if they can withdraw. Glayr has
+  no code that withdraws or transfers funds and never holds user funds.
+- **Fail closed.** Trade refuses to arm without a wear signal. A failed heartbeat means "the exchange will cancel by
+  itself", never "disarmed".
+- **Privacy.** Secrets live only in `.env`; exchange keys from the Mini App are AES-256-GCM encrypted; the SOS word
+  is a salted scrypt hash; names are masked in logs, evidence and group notices; message bodies of non-flagged chats
+  are never logged. Glayr only reads what you forward and never sends messages for you.
+- **Honest wording.** Glayr can disprove claims ("Glayr found no pending withdrawal"); it never claims to prove who
+  is calling. No financial advice anywhere.
+
+## What existed before Nov 23, 2026
+
+Glayr's code was written during the hackathon (first commit 2026-11-27). It builds on existing, public work:
+
+- Even Realities **Even Hub SDK** (`@evenrealities/even_hub_sdk`), **simulator** and **CLI**, and the official
+  **minimal template** (`apps/glasses`, MIT, see `apps/glasses/TEMPLATE_LICENSE`).
+- Libraries: Fastify, `@fastify/websocket`, grammY, better-sqlite3, React, Vite, Vitest, ESLint, Prettier.
+- Public phishing lists: **ScamSniffer scam-database** (GPL-3.0) and **MetaMask eth-phishing-detect**, read at
+  runtime and not redistributed.
+- Exchange, payment and Telegram APIs as documented by OKX, Binance, Bybit, Paystack and Telegram.
+
+## Tests
+
+```bash
 pnpm test
 ```
 
-Copy `.env.example` to `.env` and fill it locally. Never commit `.env`.
+About 400 Vitest tests: safety guard, trade state machine (every transition), Guard detector (labelled samples),
+Release matcher and name normaliser, Paystack signatures (both schemes), initData validation, receipts
+(tamper fails), AES-GCM sealing, Watch ingest, Shield lookalikes, glasses copy limits (≤ 4 lines × 32 chars).
+Live sandbox tests (OKX demo) run when keys are present and skip otherwise. Live evidence for each P0 Definition of
+Done is in `docs/PLAN.md`.
+
+## Feature requests for the API teams
+
+1. **Bybit** — a P2P testnet (or sandbox advertiser) so P2P release flows can be built without General Advertiser
+   status.
+2. **OKX / Binance** — wallet history (deposits/withdrawals) on demo trading accounts, so account-truth checks can
+   run end to end without mocks.
+3. **Even Realities** — device-status events (`isWearing`) and the long-press source (ring vs temple) in the
+   simulator.
+4. **Telegram** — a business-bot test environment that does not need Premium.
+5. **Even Realities** — calibrated mic direction / speaker role on G2, so "spoken by the wearer" can gate money
+   actions.
 
 ## License
 
