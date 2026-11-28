@@ -3,3 +3,4 @@ pnpm-lock.yaml
 fixtures
 contracts/out
 contracts/lib
+docs/DESCRIPTION.md
