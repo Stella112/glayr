@@ -9,6 +9,7 @@ import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import type { MessageOrigin } from 'grammy/types';
 import { setTrustedContact, upsertUser, type DB } from './db.ts';
 import { registerShield } from './shieldBot.ts';
+import { registerBusiness } from './businessBot.ts';
 import { officialCommand } from './officials.ts';
 import type { GuardInput } from './engines/guard.ts';
 import type { GlayrRuntime, Notifier } from './runtime.ts';
@@ -291,6 +292,8 @@ export function createBot(
         : {},
     );
   });
+
+  registerBusiness(bot, runtime, db);
 
   registerShield(bot, {
     db,

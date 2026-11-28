@@ -43,6 +43,7 @@ import { ReceiptStore } from './receipts.ts';
 import { latestStoredOkxKey } from './storedKeys.ts';
 import { validPolicy, type TradingPolicy } from './miniappApi.ts';
 import { loadOfficials } from './officials.ts';
+import { businessReplySender } from './businessBot.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
 // Read .env with the shared parser (Node's --env-file truncates values containing '#').
@@ -107,6 +108,14 @@ const trade = new TradeEngine(okx, {
 });
 
 const sockets = new Map<string, WebSocket>();
+// Bound once the bot exists (the runtime is created first).
+let sendBusinessReplyLate: (
+  connectionId: string,
+  chatId: number,
+  text: string,
+) => Promise<void> = async () => {
+  throw new Error('bot not ready');
+};
 // Guard's official-account allowlist (permanent Telegram ids). Starts empty; the owner adds with /official.
 const officialIds = new Map<number, string>();
 loadOfficials(db, officialIds);
@@ -123,6 +132,8 @@ const runtime = new GlayrRuntime({
   truthSource: okx,
   placeOrder: (side, px, sz) => okx.placeLimit(side, px, sz),
   lastPrice: () => okx.lastPrice(),
+  sendBusinessReply: (connectionId, chatId, text) =>
+    sendBusinessReplyLate(connectionId, chatId, text),
   bigOrderUsd: num('BIG_ORDER_USD', 500),
   wallet: new MockWalletHistoryAdapter(),
   ...(env.PAYSTACK_TEST_SECRET_KEY
@@ -178,6 +189,7 @@ const { bot, notifier: botNotifier } = createBot(
   (amount, from) => startMeetNow(amount, from),
 );
 notifier = botNotifier;
+sendBusinessReplyLate = businessReplySender(bot, db);
 
 /** Demo helper: two resting buy limits ~20 % below market, ~10 USDT each (same plan as the Phase 0 probe). */
 async function placeDemoOrders(): Promise<string> {
@@ -355,7 +367,17 @@ const meetTimer = setInterval(() => {
 bot
   .start({
     drop_pending_updates: false,
-    allowed_updates: ['message', 'callback_query', 'chat_member', 'my_chat_member'],
+    allowed_updates: [
+      'message',
+      'callback_query',
+      'chat_member',
+      'my_chat_member',
+      'business_connection',
+      'business_message',
+      'edited_business_message',
+      'deleted_business_messages',
+      'guest_message',
+    ],
   })
   .catch((e: unknown) => {
     console.error('[glayr] bot stopped:', (e as Error).message);

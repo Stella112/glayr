@@ -1025,3 +1025,84 @@ describe('Meet: spoken price vs market', () => {
     ]);
   });
 });
+
+describe('Chat Automation (business bot) flow', () => {
+  let replies: Array<[string, number, string]>;
+  beforeEach(() => {
+    replies = [];
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: { send: async (to, text) => void sent.push({ to, text }) },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      sendBusinessReply: async (c, chat, text) => void replies.push([c, chat, text]),
+    });
+  });
+  const scam = (messageId: number) =>
+    rt.handleForward(OWNER, {
+      text: 'Hello, this is Bybit Support. Your withdrawal is pending, send the 6-digit code to cancel.',
+      chatId: '777',
+      messageId: String(messageId),
+      business: { connectionId: 'BC1', chatId: 777, messageId, firstContact: true },
+    });
+
+  it('flagged message → a safe reply is sent from the account only after a hold', async () => {
+    const id = pairedSession();
+    await scam(11);
+    expect(rt.lastRisk).toBe('HIGH');
+    expect(rt.requestSafeReply()).toMatch(/Hold on the glasses within 60 s/);
+    expect(replies).toEqual([]);
+    expect(lastScreen()!.lines[0]).toBe('SEND SAFE REPLY?');
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(replies).toHaveLength(1);
+    expect(replies[0]![0]).toBe('BC1');
+    expect(replies[0]![2]).toMatch(/never share codes/);
+    expect(lastScreen()!.lines[0]).toBe('SAFE REPLY SENT');
+  });
+
+  it('double tap cancels; an expired confirmation sends nothing', async () => {
+    const id = pairedSession();
+    await scam(12);
+    rt.requestSafeReply();
+    await rt.input(id, 'double_tap');
+    rt.requestSafeReply();
+    clock += 61_000;
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(replies).toEqual([]);
+  });
+
+  it('the sender deleting a flagged message keeps the evidence and tells the user', async () => {
+    pairedSession();
+    await scam(13);
+    expect(rt.businessMessagesDeleted(777, [13, 99])).toBe(1);
+    expect(
+      db.prepare("SELECT deleted_by_sender d FROM evidence WHERE message_id = '13'").get(),
+    ).toEqual({ d: 1 });
+    expect(sent.at(-1)!.text).toMatch(/kept the evidence/);
+  });
+
+  it('harmless chat messages are marked LOW (the bot stays silent)', async () => {
+    pairedSession();
+    await rt.handleForward(OWNER, {
+      text: 'see you at lunch',
+      chatId: '778',
+      messageId: '1',
+      business: { connectionId: 'BC1', chatId: 778, messageId: 1, firstContact: true },
+    });
+    expect(rt.lastRisk).toBe('LOW');
+    expect(rt.requestSafeReply()).toMatch(/no message|There is no/i);
+  });
+});

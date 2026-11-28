@@ -144,6 +144,8 @@ export interface RuntimeDeps {
   placeOrder?: (side: 'buy' | 'sell', px: string, sz: string) => Promise<string>;
   /** Orders at or above this notional (USD) need a deliberate hold on the glasses. */
   bigOrderUsd?: number;
+  /** Chat Automation: send a reply in an authorized chat, on the user's behalf (only after a glasses hold). */
+  sendBusinessReply?: (connectionId: string, chatId: number, text: string) => Promise<void>;
   /** Paystack customer used as the demo buyer (its name is the MOCK payer name). */
   demoPayerEmail?: string;
   /** P1-4: signs away reports, verdicts, releases and SOS messages. */
@@ -174,7 +176,20 @@ export class GlayrRuntime {
   private ownerTgId: number | undefined;
   private screen: Screen = { screen: 'HOME', lines: copy.home(false, 'OKX demo'), mock: false };
   private lastAlert:
-    { evidenceId: number; brand?: string; guard: GuardResult; truth?: TruthReport } | undefined;
+    | {
+        evidenceId: number;
+        brand?: string;
+        guard: GuardResult;
+        truth?: TruthReport;
+        business?: { connectionId: string; chatId: number; messageId: number };
+      }
+    | undefined;
+  /** Risk of the last screened message (lets Chat Automation stay silent on harmless chats). */
+  lastRisk: 'LOW' | 'MEDIUM' | 'HIGH' | undefined;
+  /** A safe reply waiting for the wearer's hold (Chat Automation). */
+  private pendingReply:
+    | { connectionId: string; chatId: number; text: string; evidenceId: number; expiresAt: number }
+    | undefined;
   private order: ActiveOrder | undefined;
   private pressStartedAt: number | undefined;
   private pendingRefs: string[] = [];
@@ -955,6 +970,70 @@ export class GlayrRuntime {
   // ── Guard → Truth ────────────────────────────────────────────────────────────────────────────────────
 
   /**
+   * Chat Automation: the user tapped "Send safe reply" in Telegram. The reply is NOT sent yet: the glasses ask for a
+   * deliberate hold first (Glayr never sends on the user's behalf without it). Valid for 60 s.
+   */
+  requestSafeReply(): string {
+    const a = this.lastAlert;
+    const draft = this.safeReplyDraft();
+    if (!a?.business || !draft) return 'There is no message from an authorized chat to reply to.';
+    if (!this.d.sendBusinessReply) return 'Replies are not available.';
+    this.pendingReply = {
+      connectionId: a.business.connectionId,
+      chatId: a.business.chatId,
+      text: draft,
+      evidenceId: a.evidenceId,
+      expiresAt: this.d.now() + 60_000,
+    };
+    this.show({
+      screen: 'CONFIRM',
+      lines: ['SEND SAFE REPLY?', clip(`“${draft}”`, 32), 'Hold: send · 2x tap: cancel'],
+      mock: false,
+    });
+    return 'Hold on the glasses within 60 s to send this reply from your account, or double tap to cancel.';
+  }
+
+  /** "Check again": re-run Truth for the last alert's claims against fresh exchange data. */
+  async recheckLastAlert(): Promise<string> {
+    const a = this.lastAlert;
+    if (!a || a.guard.accountClaims.length === 0) return 'Nothing to check again.';
+    const truth = await checkClaims(
+      a.guard.accountClaims,
+      this.d.truthSource,
+      this.d.wallet,
+      this.d.now(),
+      this.lastTruth,
+    );
+    this.lastTruth = truth;
+    a.truth = truth;
+    audit(this.d.db, 'truth', 'RECHECK', { verdict: truth.verdict }, this.d.now());
+    return [
+      `Checked again on ${truth.exchange}:`,
+      ...truth.claims.map(
+        (c) => `• [${c.status}] ${c.finding}${c.mock ? ' [MOCK: wallet history]' : ''}`,
+      ),
+    ].join('\n');
+  }
+
+  /** Chat Automation: the sender deleted messages. Evidence captured earlier is kept and marked. */
+  businessMessagesDeleted(chatId: number, messageIds: readonly number[]): number {
+    if (messageIds.length === 0) return 0;
+    const ph = messageIds.map(() => '?').join(',');
+    const r = this.d.db
+      .prepare(
+        `UPDATE evidence SET deleted_by_sender = 1 WHERE chat_id = ? AND message_id IN (${ph}) AND deleted_by_sender = 0`,
+      )
+      .run(String(chatId), ...messageIds.map(String));
+    if (r.changes > 0) {
+      audit(this.d.db, 'guard', 'SENDER_DELETED', { count: r.changes }, this.d.now());
+      this.notifyOwner(
+        `The sender deleted ${r.changes} flagged message(s). Glayr kept the evidence (masked) — see Recent warnings in /setup.`,
+      );
+    }
+    return r.changes;
+  }
+
+  /**
    * A safe reply the user can send the scammer themself (Glayr never sends for the user). Built from the signals
    * Guard found; never quotes the scam text. Undefined when the last forward looked fine.
    */
@@ -994,15 +1073,23 @@ export class GlayrRuntime {
       sender?: GuardInput['sender'];
       /** When the forward reached Telegram (Message.date × 1000). */
       sentAtMs?: number;
+      /** Chat Automation (business bot): the message arrived in a chat the user authorized. */
+      business?: { connectionId: string; chatId: number; messageId: number; firstContact: boolean };
     },
   ): Promise<string> {
     const now = this.d.now();
     const guard = detectScam(
-      { text: msg.text, forwardedPrivateDm: true, ...(msg.sender ? { sender: msg.sender } : {}) },
+      {
+        text: msg.text,
+        // A forward is a DM the user chose to check; in Chat Automation only a first message counts as first contact.
+        forwardedPrivateDm: msg.business ? msg.business.firstContact : true,
+        ...(msg.sender ? { sender: msg.sender } : {}),
+      },
       this.d.guardCtx,
     );
     const userId = upsertUser(this.d.db, tgUserId, now);
     saveVerdict(this.d.db, 'guard', msg.messageId, guard.risk, guard.codes, now);
+    this.lastRisk = guard.risk;
     audit(
       this.d.db,
       `tg:${tgUserId}`,
@@ -1052,6 +1139,15 @@ export class GlayrRuntime {
       guard,
       ...(guard.brand ? { brand: guard.brand } : {}),
       ...(truth ? { truth } : {}),
+      ...(msg.business
+        ? {
+            business: {
+              connectionId: msg.business.connectionId,
+              chatId: msg.business.chatId,
+              messageId: msg.business.messageId,
+            },
+          }
+        : {}),
     };
 
     // Glasses: one card with the claim and Glayr's finding.
@@ -1854,6 +1950,46 @@ export class GlayrRuntime {
         } else if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
         break;
       case 'CONFIRM': {
+        // Chat Automation: a safe reply goes out only on a deliberate hold, within 60 s.
+        if (this.pendingReply) {
+          const r = this.pendingReply;
+          if (isHold) {
+            this.pendingReply = undefined;
+            if (now > r.expiresAt) {
+              this.show({
+                screen: 'CONFIRM',
+                lines: ['NOT SENT', 'Confirmation expired'],
+                mock: false,
+              });
+            } else {
+              try {
+                await this.d.sendBusinessReply!(r.connectionId, r.chatId, r.text);
+                audit(
+                  this.d.db,
+                  `tg:${s.tgUserId}`,
+                  'SAFE_REPLY_SENT',
+                  { evidence: r.evidenceId },
+                  now,
+                );
+                this.show({
+                  screen: 'CONFIRM',
+                  lines: ['SAFE REPLY SENT', 'From your account'],
+                  mock: false,
+                });
+              } catch (e) {
+                this.show({
+                  screen: 'CONFIRM',
+                  lines: ['NOT SENT', clip((e as Error).message, 32)],
+                  mock: false,
+                });
+              }
+            }
+          } else if (action === 'double_tap' || action === 'tap') {
+            this.pendingReply = undefined;
+            this.show(this.homeScreen());
+          }
+          break;
+        }
         // Record: double tap stops a recording; on the terms card a hold confirms, a double tap drops them.
         if (this.recording && action === 'double_tap') {
           this.notifyOwner(this.stopRecording());
