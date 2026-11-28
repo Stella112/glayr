@@ -28,26 +28,37 @@ and fills it only with facts from the source of truth.
 
 ## What Glayr does
 
-Every money action passes two checks: **Presence** (the user is really there: glasses worn) and **Proof** (facts
-from the exchange, the payment provider, or public scam lists).
+Every money action passes two checks: **Presence** (the user is really there: glasses worn, deliberate hold) and
+**Proof** (facts from the exchange, the payment provider, the chain, or public scam lists).
 
-| #    | Feature                                                                                                                                                                                                                                                                                                   | Status                                                            |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| P0-1 | **Trade — presence-locked orders.** The exchange's own dead-man's switch (OKX `cancel-all-after`) is heartbeated only while the glasses are worn. Glasses off, phone dead, server killed → the exchange cancels open orders by itself. Back on → away report.                                             | ✅ live on OKX demo                                               |
-| P0-2 | **Guard — scam DMs.** Forward a suspicious message to the bot: staff impersonation, first-contact rule, homoglyph names, script phrases, urgency + money, scam-list links. Glasses alert in ~3 s; evidence kept (masked).                                                                                 | ✅ live in Telegram                                               |
-| P0-3 | **Truth — account claims.** "Your withdrawal is pending" → Glayr checks the real exchange account and answers "Glayr found no pending withdrawal".                                                                                                                                                        | ✅ OKX demo reads + **MOCK** wallet history                       |
-| P0-4 | **Release — P2P proof of payment.** Release only when the real payment arrived, for the exact amount, from the right name, with a never-used reference. Hold 1.5 s to release.                                                                                                                            | ✅ Paystack test payments + **MOCK** Bybit P2P                    |
-| P0-5 | **Glasses app** — pairing, HOME / ALERT / ORDER / AWAY_REPORT / SOS screens, tap / double-tap / swipe / hold.                                                                                                                                                                                             | ✅ in the Even Hub simulator                                      |
-| P0-6 | **Telegram bot** — `/setup /pair /status /arm /disarm /kill /contact /p2p /help`.                                                                                                                                                                                                                         | ✅ live                                                           |
-| P1-1 | **Mini App setup** at `https://app.glayr.xyz` — pair, OKX demo key (withdraw refused, AES-256-GCM at rest), trusted contact, SOS code word. Telegram `initData` validated server-side.                                                                                                                    | ✅ live in Telegram                                               |
-| P1-2 | **Watch — scam news.** Daily ingest of ScamSniffer + MetaMask phishing lists (471k sites) into SQLite; Guard checks links against them; new sites → one glasses line + Telegram post.                                                                                                                     | ✅ ingest live                                                    |
-| P1-3 | **Shield — groups.** A new member whose name/username imitates an admin is flagged with a one-tap Ban for admins.                                                                                                                                                                                         | ✅ built + tested (live group test pending)                       |
-| P1-4 | **SOS + signed receipts.** Hold on an alert, or say your secret SOS word in your own voice (Deepgram Nova-3; another or unknown voice is refused) → trusted contact gets an SOS with the evidence. Every verdict, release, away report and SOS carries an HMAC-SHA256 receipt checkable at `/verify/:id`. | ✅ SOS live · receipts + voice built (voice needs a Deepgram key) |
-| P1-5 | **Meet — in-person payment check.** `/meet 25 0xPayer…` → the glasses watch BSC testnet for a tUSDT transfer: "Not final yet (n/12)" → "Arrived · final · right sender", or "Wrong sender".                                                                                                               | ✅ built + tested on a local chain (testnet deploy pending)       |
+| #    | Feature                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Status                                                      |
+| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| P0-1 | **Trade — presence-locked orders.** OKX's own `cancel-all-after` is heartbeated only while the glasses are worn. Glasses off, phone dead or server killed → OKX cancels entry orders by itself; **protective stops are kept** (verified live). Back on → away report with what OKX confirms is still open, then an **explicit re-arm** (hold). Max session length, open-order limit, **big orders need a deliberate hold** (`/order`), liquidation distance for leveraged positions, `/kill`. | ✅ live on OKX demo                                         |
+| P0-2 | **Guard — scam DMs.** Forward a suspicious message: staff impersonation, first-contact rule, homoglyph names, **official accounts checked by permanent Telegram id**, script phrases, secrets/OTP requests, scam-list links, urgency + money. Glasses alert in ~3 s, masked evidence kept, a **safe reply draft** with a Copy button (Glayr never sends for you).                                                                                                                             | ✅ live in Telegram                                         |
+| P0-3 | **Truth — account claims.** Each claim is **contradicted / verified / unverified / stale**, from live exchange reads (stale = last good check, ≤ 10 min, with its age). "Glayr found no pending withdrawal."                                                                                                                                                                                                                                                                                  | ✅ OKX demo reads + **MOCK** wallet history                 |
+| P0-4 | **Release — P2P proof of payment.** Release only when the real payment arrived after the order, for the exact amount, from the right name, with a never-used reference. Unclear names → **manual review** (`/approve`), partial payments, reused references, **dispute evidence pack** (signed JSON). Hold 1.5 s to release.                                                                                                                                                                  | ✅ Paystack test payments + **MOCK** Bybit P2P              |
+| P0-5 | **Glasses app** — pairing, HOME / ALERT / ORDER / CONFIRM / AWAY_REPORT / SOS / MEET screens, tap / double-tap / swipe / hold, mic streaming, location on SOS.                                                                                                                                                                                                                                                                                                                                | ✅ in the Even Hub simulator                                |
+| P0-6 | **Telegram bot** — `/setup /pair /status /arm /disarm /kill /order /contact /official /p2p /approve /meet /event /record /help`.                                                                                                                                                                                                                                                                                                                                                              | ✅ live                                                     |
+| P1-1 | **Mini App control centre** at `https://app.glayr.xyz` — pairing, OKX demo key (withdraw refused, AES-256-GCM at rest, swapped live), trusted contact, SOS word, **trading safety policy**, **warnings**, **signed receipts**, **revoke** (key, word, contact, pairing). Telegram `initData` validated; **biometric re-authentication** for sensitive changes where supported.                                                                                                                | ✅ live in Telegram                                         |
+| P1-2 | **Watch — scam & exchange news.** ScamSniffer + MetaMask phishing lists (471k sites) daily; **official OKX announcements and maintenance** every 30 min (security-relevant only); anonymised Guard counts; glasses line + Telegram + Watch channel.                                                                                                                                                                                                                                           | ✅ live (channel optional)                                  |
+| P1-3 | **Shield — groups.** Admin lookalikes joining are flagged; members' **money/staff/secret scam messages** are flagged; anyone can reply `/check`. One-tap Ban for admins only.                                                                                                                                                                                                                                                                                                                 | ✅ built + tested (live group test pending)                 |
+| P1-4 | **SOS + signed receipts.** Hold on an alert, or say your SOS word **in your own voice** (Deepgram Nova-3; other or unknown voices refused) → the trusted contact gets an SOS, then a **location** link. Every verdict, release, away report, SOS, order, event and deal carries a receipt with **SHA-256 + Ed25519 + HMAC**, checkable by anyone (`scripts/verify-receipt.mjs`, `/receipts/public-key`).                                                                                      | ✅ SOS live · voice needs a Deepgram key                    |
+| P1-5 | **Meet — in-person payment check** on BSC testnet (tUSDT): agreed sender, exact amount, **partial payments with the amount still owed**, 12 confirmations → "Arrived · final · right sender"; a spoken BTC price is compared with the live market.                                                                                                                                                                                                                                            | ✅ built + tested on a local chain (testnet deploy pending) |
+| P2-1 | **Event — market-moving news.** `/event on`: when the glasses hear rate cut/hike, CPI, inflation, FOMC/Fed, tariff or jobs report, they show it with the live price; while Trade is armed, entries are cancelled, stops kept, and a re-arm is required.                                                                                                                                                                                                                                       | ✅ built (needs a Deepgram key)                             |
+| P2-2 | **Record — deals as receipts.** A spoken or written deal → terms extracted with fixed rules → the wearer confirms (hold), the other side `/confirm`s → both get a signed receipt with a transcript hash (the transcript itself is never stored).                                                                                                                                                                                                                                              | ✅ built (spoken path needs a Deepgram key)                 |
 
-Not built (out of time): voice orders, two-key ring+temple confirm (the simulator does not report the long-press
-source), Guard filter switches, Glayr Event / Record (P2). Audio is streamed to Deepgram and never stored;
-transcripts are checked for the SOS word and dropped, never logged.
+**Limits, stated plainly**
+
+- **Guard reads what you forward.** Telegram's automatic chat screening (Chat Automation / business bots) needs
+  Telegram Premium, which the test account does not have; the detector is the same either way.
+- **Shield warns targeted members only if they have started the bot** (Telegram rule); otherwise admins are told.
+- **Truth's deposit/withdrawal history is MOCK** (not available on demo accounts). **Bybit P2P is MOCK** (no testnet).
+- **Two-key ring+temple confirm** is not built: the simulator does not report which button was pressed; large orders
+  use a deliberate 1.5 s hold instead. **Voice orders** are not built.
+- **Event reacts to what it hears**; a scheduled economic calendar would need a verified public calendar API.
+- **Meet's spoken price check** covers BTC (the market Glayr reads from a verified source).
+- **No AI in any decision**: every verdict comes from fixed rules plus exchange, payment, chain or list data.
+- The public URL is served from the developer machine through a VPS tunnel; it is down when that machine is off.
 
 ## Architecture
 
@@ -136,8 +147,12 @@ bash scripts/demo/step2-trade.sh       # glasses on → ARMED, 2 OKX demo orders
 | Release: payer name                   | **MOCK** (Paystack customer record, standing in for the bank sender name that only DVA transfers carry)    |
 | Release: P2P order + release          | **MOCK** (Bybit P2P needs General Advertiser status and has no testnet; field names copied from the docs)  |
 | Watch lists                           | **Real** public lists, fetched daily                                                                       |
+| Watch: OKX announcements, maintenance | **Real** OKX public API (`support/announcements`, `system/status`), every 30 min                           |
+| Meet: tUSDT on BSC testnet            | **Real** contract + chain reads (tested on a local chain id 97; testnet deploy needs faucet tBNB)          |
+| Voice (SOS word, Event, Record)       | **Real** Deepgram Nova-3 streaming when `DEEPGRAM_API_KEY` is set; mic stays off without it                |
+| SOS location                          | **Real** `getAppLocation` from the Even app; the simulator may report none ("not available")               |
 | Shield                                | **Real** Bot API calls                                                                                     |
-| Receipts                              | **Real** HMAC-SHA256                                                                                       |
+| Receipts                              | **Real** SHA-256 + Ed25519 (public key at `/receipts/public-key`) + HMAC-SHA256                            |
 | Glasses on/off, speaker, press source | **SIMULATED SIGNAL** (the simulator does not emit them)                                                    |
 
 Every mocked step shows a `MOCK` tag on the glasses and in Telegram.
@@ -151,9 +166,13 @@ Every mocked step shows a `MOCK` tag on the glasses and in Telegram.
   no code that withdraws or transfers funds and never holds user funds.
 - **Fail closed.** Trade refuses to arm without a wear signal. A failed heartbeat means "the exchange will cancel by
   itself", never "disarmed".
+- **Deliberate authorization.** Re-arming, releasing, large orders and deal confirmations each need a 1.5 s hold
+  on the glasses; Mini App key changes and revokes ask for biometrics where supported. Approvals are bound to the
+  exact payment reference or order.
 - **Privacy.** Secrets live only in `.env`; exchange keys from the Mini App are AES-256-GCM encrypted; the SOS word
   is a salted scrypt hash; names are masked in logs, evidence and group notices; message bodies of non-flagged chats
-  are never logged. Glayr only reads what you forward and never sends messages for you.
+  are never logged; audio is streamed, never stored; transcripts are checked and dropped; SOS coordinates are sent
+  only to the trusted contact and never logged. Glayr only reads what you forward and never sends messages for you.
 - **Honest wording.** Glayr can disprove claims ("Glayr found no pending withdrawal"); it never claims to prove who
   is calling. No financial advice anywhere.
 
@@ -174,9 +193,11 @@ Glayr's code was written during the hackathon (first commit 2026-11-27). It buil
 pnpm test
 ```
 
-About 400 Vitest tests: safety guard, trade state machine (every transition), Guard detector (labelled samples),
-Release matcher and name normaliser, Paystack signatures (both schemes), initData validation, receipts
-(tamper fails), AES-GCM sealing, Watch ingest, Shield lookalikes, glasses copy limits (≤ 4 lines × 32 chars).
+About 520 Vitest tests: safety guard, trade state machine (every transition, limits, explicit re-arm), Guard
+detector (labelled samples, official ids), Truth statuses, Release matcher, review band and evidence packs, name
+normaliser, Paystack signatures (both schemes), initData validation, receipts (Ed25519 and HMAC, tamper fails),
+AES-GCM sealing, Watch ingest and announcements (real samples), Shield, Meet (partial payments; reader tested against
+a local EVM with the real tUSDT bytecode), Event, Record, voice SOS (wearer only), glasses copy limits.
 Live sandbox tests (OKX demo) run when keys are present and skip otherwise. Live evidence for each P0 Definition of
 Done is in `docs/PLAN.md`.
 
