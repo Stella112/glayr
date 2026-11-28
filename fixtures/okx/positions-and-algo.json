@@ -1,0 +1,20 @@
+{
+  "/api/v5/account/positions": {
+    "status": 200,
+    "code": "0",
+    "msg": "",
+    "data": []
+  },
+  "/api/v5/trade/orders-algo-pending?ordType=conditional": {
+    "status": 200,
+    "code": "0",
+    "msg": "",
+    "data": []
+  },
+  "/api/v5/trade/orders-algo-pending?ordType=trigger": {
+    "status": 200,
+    "code": "0",
+    "msg": "",
+    "data": []
+  }
+}
