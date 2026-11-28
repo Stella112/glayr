@@ -125,6 +125,12 @@ export const copy = {
 
   releaseNameMismatch: (): Lines => ['PAID · WRONG NAME', "Third-party · don't release"],
 
+  /** Exact amount, payer name close but not clear: a person must look (approve in Telegram). */
+  releaseNameReview: (approved: boolean): Lines =>
+    approved
+      ? ['PAID · name approved', 'Hold to release']
+      : ['NAME UNCLEAR · check names', 'Approve in Telegram first'],
+
   releasePartial: (): Lines => ['AMOUNT WRONG', "Don't release"],
 
   releaseReusedRef: (): Lines => ['REUSED REFERENCE', "Old payment · don't release"],

@@ -64,6 +64,13 @@ export const REFUSED_SHOW_MS = 4_000;
 
 export interface Notifier {
   send(tgUserId: number, text: string): Promise<void>;
+  /** Optional: send a file (dispute evidence packs). */
+  sendDocument?(
+    tgUserId: number,
+    filename: string,
+    content: string,
+    caption: string,
+  ): Promise<void>;
 }
 
 /** SIMULATED SIGNAL overrides from the dev panel (the simulator emits no device status / speaker role / source). */
@@ -89,6 +96,8 @@ interface ActiveOrder {
   expiresAt: number;
   last?: ReleaseResult;
   released: boolean;
+  /** NAME_REVIEW: the owner looked at the names and approved this exact payment reference. */
+  reviewApprovedRef?: string;
 }
 
 interface Screen {
@@ -829,6 +838,7 @@ export class GlayrRuntime {
       };
       o.last = result;
       saveVerdict(this.d.db, 'release', o.externalId, result.verdict, result.reasons, this.d.now());
+      this.sendEvidencePack(o, result);
       audit(
         this.d.db,
         'release',
@@ -854,6 +864,69 @@ export class GlayrRuntime {
     return { stored, ...(result ? { result } : {}) };
   }
 
+  /**
+   * Dispute evidence pack for any non-match (CLAUDE.md P0-4): one JSON file with the order, the payment evidence,
+   * the verdict history and the signed receipt, sent to the seller. Names are masked; no keys or tokens.
+   */
+  private sendEvidencePack(o: ActiveOrder, result: ReleaseResult): void {
+    if (this.ownerTgId === undefined || !this.d.notifier.sendDocument) return;
+    const now = this.d.now();
+    const verdicts = this.d.db
+      .prepare(
+        "SELECT result, reasons_json r, created_at t FROM verdicts WHERE kind = 'release' AND subject_id = ? ORDER BY id",
+      )
+      .all(o.externalId) as Array<{ result: string; r: string; t: number }>;
+    const pack = {
+      kind: 'glayr-dispute-evidence-v1',
+      createdAt: new Date(now).toISOString(),
+      order: {
+        id: o.externalId,
+        source: 'Bybit P2P [MOCK]',
+        amountMinor: o.amountMinor,
+        currency: o.currency,
+        buyer: maskName(o.buyerRealName),
+        createdAt: new Date(o.createdAt).toISOString(),
+      },
+      verdict: result.verdict,
+      reasons: result.reasons,
+      nameScore: result.nameScore ?? null,
+      payment: result.credit
+        ? {
+            provider: result.credit.provider,
+            reference: result.credit.reference,
+            amountMinor: result.credit.amountMinor,
+            currency: result.credit.currency,
+            payer: maskName(result.credit.senderName),
+            payerNameIsMock: result.credit.senderNameIsMock,
+            receivedAt: new Date(result.credit.receivedAt).toISOString(),
+          }
+        : null,
+      history: verdicts.map((v) => ({ at: new Date(v.t).toISOString(), verdict: v.result })),
+    };
+    const receipt = this.d.receipts?.issue('dispute_pack', pack, now);
+    const doc = {
+      ...pack,
+      receipt: receipt
+        ? { id: receipt.id, sha256: receipt.sha256, ed25519: receipt.ed25519 }
+        : null,
+    };
+    void this.d.notifier
+      .sendDocument(
+        this.ownerTgId,
+        `glayr-evidence-${o.externalId}.json`,
+        JSON.stringify(doc, null, 2),
+        `Dispute evidence for order ${o.externalId} (${result.verdict}). Signed receipt #${receipt?.id ?? '-'}.`,
+      )
+      .catch(() => undefined);
+    audit(
+      this.d.db,
+      'release',
+      'EVIDENCE_PACK_SENT',
+      { order: o.externalId, verdict: result.verdict },
+      now,
+    );
+  }
+
   /** Tap on the ORDER card: look at the credits the bank actually sent. */
   checkPayment(): ReleaseResult | undefined {
     const o = this.order;
@@ -862,8 +935,12 @@ export class GlayrRuntime {
     // A reused proof of payment was already presented for this order. The matcher skips that old credit
     // (it predates the order), so "no credit" must not erase the reason; a real new payment still can.
     if (result.verdict === 'NO_CREDIT' && o.last?.verdict === 'REUSED_REF') result = o.last;
+    const changed = o.last?.verdict !== result.verdict;
     o.last = result;
     saveVerdict(this.d.db, 'release', o.externalId, result.verdict, result.reasons, this.d.now());
+    // Evidence pack once per new non-match outcome (a payment exists but must not be released).
+    if (changed && result.credit && result.verdict !== 'PAID_MATCH')
+      this.sendEvidencePack(o, result);
     audit(
       this.d.db,
       'release',
@@ -875,6 +952,8 @@ export class GlayrRuntime {
     const text: Record<string, string> = {
       PAID_MATCH: 'PAID · name matches. Hold on the glasses to release.',
       PAID_NAME_MISMATCH: 'Paid by someone else (third-party payer). Do not release.',
+      NAME_REVIEW:
+        'Exact amount received, but the payer name is not a clear match. Look before you release.',
       PARTIAL: 'Amount does not match the order. Do not release.',
       NO_CREDIT: 'NO MONEY has arrived. A screenshot is not a payment. Do not release.',
       REUSED_REF: 'This payment reference was already used for another order. Do not release.',
@@ -885,6 +964,12 @@ export class GlayrRuntime {
           `Order ${o.externalId} [Bybit P2P: MOCK]`,
           text[result.verdict] ?? result.verdict,
           ...result.reasons.map((r) => `• ${r}`),
+          ...(result.verdict === 'NAME_REVIEW' && result.credit
+            ? [
+                `• buyer: ${maskName(o.buyerRealName)} · payer: ${maskName(result.credit.senderName)}`,
+                `If you are sure it is the same person, send /approve ${o.externalId}`,
+              ]
+            : []),
         ].join('\n'),
         'release_verdict',
         {
@@ -916,6 +1001,11 @@ export class GlayrRuntime {
       case 'PAID_NAME_MISMATCH':
         state = copy.releaseNameMismatch();
         break;
+      case 'NAME_REVIEW':
+        state = copy.releaseNameReview(
+          o.reviewApprovedRef !== undefined && o.reviewApprovedRef === o.last.credit?.reference,
+        );
+        break;
       case 'PARTIAL':
         state = copy.releasePartial();
         break;
@@ -929,13 +1019,43 @@ export class GlayrRuntime {
     this.show({ screen: 'ORDER', lines: copy.releaseCard(o.amountMinor, left, state), mock });
   }
 
-  /** Hold-to-release: only PAID_MATCH, only once, consumes the credit in the ledger, then MOCK order/finish. */
+  /**
+   * NAME_REVIEW: the owner checked the names (Telegram /approve) and accepts this exact payment. Release still
+   * needs the deliberate hold on the glasses.
+   */
+  approveNameReview(externalId: string): string {
+    const o = this.order;
+    if (!o || o.released || o.externalId !== externalId) return 'No such open order.';
+    const r = o.last;
+    if (r?.verdict !== 'NAME_REVIEW' || !r.credit)
+      return 'This order is not waiting for a name review.';
+    o.reviewApprovedRef = r.credit.reference;
+    audit(
+      this.d.db,
+      `tg:${this.ownerTgId ?? 'unknown'}`,
+      'NAME_REVIEW_APPROVED',
+      {
+        order: o.externalId,
+        ref: r.credit.reference,
+        score: r.nameScore ?? null,
+      },
+      this.d.now(),
+    );
+    this.showOrder();
+    return 'Names approved for this payment. Hold on the glasses to release.';
+  }
+
+  /** Hold-to-release: only PAID_MATCH (or an approved NAME_REVIEW), only once, consumes the credit, MOCK finish. */
   release(): { ok: boolean; message: string } {
     const o = this.order;
     const now = this.d.now();
     if (!o || o.released) return { ok: false, message: 'No open order.' };
     const result = this.checkPayment();
-    if (!result || result.verdict !== 'PAID_MATCH' || !result.credit) {
+    const reviewed =
+      result?.verdict === 'NAME_REVIEW' &&
+      result.credit !== undefined &&
+      o.reviewApprovedRef === result.credit.reference;
+    if (!result || (result.verdict !== 'PAID_MATCH' && !reviewed) || !result.credit) {
       const v = result?.verdict ?? 'NO_ORDER';
       this.show({ screen: 'ORDER', lines: copy.releaseRefused(v), mock: true });
       this.refusedShownUntil = now + REFUSED_SHOW_MS;

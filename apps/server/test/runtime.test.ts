@@ -749,3 +749,93 @@ describe('orders with deliberate confirmation (Trade)', () => {
     expect(placed).toEqual([]);
   });
 });
+
+describe('Release NAME_REVIEW: a person approves, then the hold releases', () => {
+  const credit = (over = {}) => ({
+    provider: 'paystack' as const,
+    reference: 'T-REF-REVIEW',
+    amountMinor: 25_000_000,
+    currency: 'NGN',
+    senderName: 'Ada Okafor',
+    senderNameIsMock: true,
+    receivedAt: 0,
+    ...over,
+  });
+
+  it('blocked until /approve; approval is bound to that payment', async () => {
+    const id = pairedSession();
+    const o = rt.openP2POrder(250_000, 'Ada Okafor');
+    rt.ingestCredit(credit({ senderName: 'Ngozi Okafor', receivedAt: clock + 1 }));
+    expect(lastScreen()!.lines[1]).toBe('NAME UNCLEAR · check names');
+    expect(sent.at(-1)!.text).toMatch(new RegExp(`/approve ${o.externalId}`));
+    expect(sent.at(-1)!.text).not.toMatch(/Ngozi|Okafor/); // names masked
+    // Hold before approval: refused.
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines[0]).toBe('NOT RELEASED');
+    expect(rt.approveNameReview('MOCK-wrong')).toMatch(/No such/);
+    expect(rt.approveNameReview(o.externalId)).toMatch(/Names approved/);
+    clock += 5_000;
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(lastScreen()!.lines[0]).toBe('RELEASED');
+    expect(
+      db.prepare("SELECT COUNT(*) n FROM audit WHERE action = 'NAME_REVIEW_APPROVED'").get(),
+    ).toEqual({ n: 1 });
+  });
+});
+
+describe('dispute evidence pack (Release)', () => {
+  it('a third-party payment sends one masked, signed JSON pack', async () => {
+    const docs: Array<{ to: number; filename: string; content: string; caption: string }> = [];
+    const store = new ReceiptStore(
+      db,
+      Buffer.from('55'.repeat(32), 'hex'),
+      generateKeyPairSync('ed25519').privateKey,
+    );
+    const trade = new TradeEngine(ex, {
+      heartbeatIntervalS: 30,
+      windowS: 60,
+      presenceTimeoutS: 15,
+    });
+    rt = new GlayrRuntime({
+      db,
+      now: () => clock,
+      notifier: {
+        send: async (to, text) => void sent.push({ to, text }),
+        sendDocument: async (to, filename, content, caption) =>
+          void docs.push({ to, filename, content, caption }),
+      },
+      sendToGlasses: (id, msg) => glasses.push({ id, msg }),
+      trade,
+      truthSource: ex,
+      wallet: new MockWalletHistoryAdapter(),
+      guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+      receipts: store,
+    });
+    const id = pairedSession();
+    const o = rt.openP2POrder(250_000, 'Ada Okafor');
+    rt.ingestCredit({
+      provider: 'paystack',
+      reference: 'T-REF-3P',
+      amountMinor: 25_000_000,
+      currency: 'NGN',
+      senderName: 'Bola Adeyemi',
+      senderNameIsMock: true,
+      receivedAt: clock + 1,
+    });
+    await rt.input(id, 'tap'); // re-check: same verdict, no second pack
+    expect(docs).toHaveLength(1);
+    expect(docs[0]!.filename).toBe(`glayr-evidence-${o.externalId}.json`);
+    const pack = JSON.parse(docs[0]!.content) as Record<string, unknown>;
+    expect(pack).toMatchObject({
+      kind: 'glayr-dispute-evidence-v1',
+      verdict: 'PAID_NAME_MISMATCH',
+    });
+    expect(docs[0]!.content).not.toMatch(/Adeyemi|Okafor/);
+    const receipt = pack.receipt as { id: number };
+    expect(store.verify(receipt.id)).toMatchObject({ valid: true, kind: 'dispute_pack' });
+  });
+});

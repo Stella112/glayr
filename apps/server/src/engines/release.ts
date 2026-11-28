@@ -3,10 +3,27 @@
  * credits received. Pure — no DB, no I/O. The DB-backed ledger implements `CreditLedger` elsewhere.
  * Only `PAID_MATCH` allows a release; every other verdict means "do not release".
  */
-import { NAME_MATCH_THRESHOLD_DEFAULT, nameSimilarity } from './nameMatch.ts';
+import { NAME_MATCH_THRESHOLD_DEFAULT, nameSimilarity, normalizeName } from './nameMatch.ts';
 
 export type ReleaseVerdict =
-  'PAID_MATCH' | 'PAID_NAME_MISMATCH' | 'PARTIAL' | 'NO_CREDIT' | 'REUSED_REF';
+  | 'PAID_MATCH'
+  | 'PAID_NAME_MISMATCH'
+  /** Exact amount, but the payer name is close-not-equal: a person must look before release. */
+  | 'NAME_REVIEW'
+  | 'PARTIAL'
+  | 'NO_CREDIT'
+  | 'REUSED_REF';
+
+/** Scores in [NAME_REVIEW_FLOOR, threshold) are ambiguous and go to manual review instead of a flat "no". */
+export const NAME_REVIEW_FLOOR = 0.8;
+
+/** Same full name part (≥ 3 letters, e.g. the same surname): could be a relative paying, so a person decides. */
+export function sharesNamePart(a: string, b: string): boolean {
+  const ta = new Set(normalizeName(a).split(' ').filter((t) => t.length >= 3));
+  return normalizeName(b)
+    .split(' ')
+    .some((t) => t.length >= 3 && ta.has(t));
+}
 
 export interface P2POrder {
   externalId: string;
@@ -183,6 +200,19 @@ export function matchCredit(
         [
           'exact amount received after order creation',
           `payer name matches buyer (${bestScore.toFixed(2)})`,
+          ...mockNote,
+        ],
+        bestScore,
+      );
+    }
+    if (bestScore >= NAME_REVIEW_FLOOR || sharesNamePart(best.senderName, order.buyerRealName)) {
+      return withCredit(
+        'NAME_REVIEW',
+        best,
+        [
+          'exact amount received',
+          `payer name is close to the buyer's but not a clear match (${bestScore.toFixed(2)})`,
+          'review the names before releasing',
           ...mockNote,
         ],
         bestScore,

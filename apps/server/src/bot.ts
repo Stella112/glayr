@@ -5,7 +5,7 @@
  * VERIFIED: node_modules/@grammyjs/types (5.2.0) message.d.ts — Message.forward_origin (MessageOrigin),
  *   MessageOriginHiddenUser.sender_user_name, Contact.user_id; Bot API 10.5 MessageOrigin types user/hidden_user/chat/channel.
  */
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import type { MessageOrigin } from 'grammy/types';
 import { setTrustedContact, upsertUser, type DB } from './db.ts';
 import { registerShield } from './shieldBot.ts';
@@ -71,6 +71,12 @@ export function createBot(
   const notifier: Notifier = {
     async send(tgUserId, text) {
       await bot.api.sendMessage(tgUserId, text);
+    },
+    // VERIFIED: grammy core/api.d.ts sendDocument(chat_id, InputFile, { caption }); types.node.d.ts InputFile(Uint8Array, filename)
+    async sendDocument(tgUserId, filename, content, caption) {
+      await bot.api.sendDocument(tgUserId, new InputFile(Buffer.from(content, 'utf8'), filename), {
+        caption,
+      });
     },
   };
 
@@ -150,6 +156,14 @@ export function createBot(
     upsertUser(db, uid);
     setTrustedContact(db, ctx.from.id, uid);
     await ctx.reply('Trusted contact saved. A hold on any glasses alert sends them an SOS.');
+  });
+
+  bot.command('approve', async (ctx) => {
+    const deny = ownerOnly(ctx.from?.id);
+    if (deny) return void (await ctx.reply(deny));
+    const id = ctx.match.trim();
+    if (!id) return void (await ctx.reply('Usage: /approve <order id from the Release message>'));
+    await ctx.reply(runtime.approveNameReview(id));
   });
 
   bot.command('order', async (ctx) => {

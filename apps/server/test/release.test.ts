@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   matchCredit,
+  sharesNamePart,
   type Credit,
   type CreditLedger,
   type P2POrder,
@@ -160,7 +161,8 @@ describe('matchCredit', () => {
     const lax = matchCredit(order, [c], empty, 0.85);
     const strict = matchCredit(order, [c], empty, 0.999);
     expect(lax.verdict).toBe('PAID_MATCH');
-    expect(strict.verdict).toBe('PAID_NAME_MISMATCH');
+    // Same name parts, just below a very strict threshold: ambiguous, so a person reviews it.
+    expect(strict.verdict).toBe('NAME_REVIEW');
   });
 
   it('never throws on bad input', () => {
@@ -180,5 +182,28 @@ describe('matchCredit', () => {
     };
     const r = matchCredit(order, [credit()], throwing);
     expect(r.verdict).not.toBe('PAID_MATCH');
+  });
+});
+
+describe('NAME_REVIEW (ambiguous payer names)', () => {
+  it.each([['same surname, different first name (relative?)', 'Ngozi Okafor']])(
+    '%s → NAME_REVIEW',
+    (_n, payer) => {
+      expect(matchCredit(order, [credit({ senderName: payer })], empty).verdict).toBe(
+        'NAME_REVIEW',
+      );
+    },
+  );
+  it.each([['Bola Adeyemi'], ['Chidi Eze']])(
+    'clearly someone else (%s) → PAID_NAME_MISMATCH',
+    (payer) => {
+      expect(matchCredit(order, [credit({ senderName: payer })], empty).verdict).toBe(
+        'PAID_NAME_MISMATCH',
+      );
+    },
+  );
+  it('sharesNamePart ignores short particles', () => {
+    expect(sharesNamePart('Jo Ng', 'Jo Okafor')).toBe(false);
+    expect(sharesNamePart('Ngozi Okafor', 'Ada Okafor')).toBe(true);
   });
 });
