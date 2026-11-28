@@ -140,6 +140,25 @@ describe('dev panel', () => {
     expect(runtime.sim.wearing).toBe(true);
   });
 
+  it('refuses anything that came through a proxy or from another machine', async () => {
+    const viaProxy = await app.inject({
+      method: 'POST',
+      url: '/dev/trade/arm',
+      headers: { 'x-forwarded-for': '203.0.113.9' },
+    });
+    expect(viaProxy.statusCode).toBe(404);
+    const remote = await app.inject({ method: 'GET', url: '/dev', remoteAddress: '203.0.113.9' });
+    expect(remote.statusCode).toBe(404);
+    const sneaky = await app.inject({
+      method: 'GET',
+      url: '/DEV/state',
+      headers: { forwarded: 'for=1.2.3.4' },
+    });
+    expect(sneaky.statusCode).toBe(404);
+    // Local, direct requests still work.
+    expect((await app.inject({ method: 'GET', url: '/dev/state' })).statusCode).toBe(200);
+  });
+
   it('is absent when dev is off', async () => {
     const prod = await buildApp({ runtime, sockets: new Map(), dev: false });
     expect((await prod.inject({ method: 'GET', url: '/dev' })).statusCode).toBe(404);

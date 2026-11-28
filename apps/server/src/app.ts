@@ -46,6 +46,17 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     done(null, body),
   );
 
+  // Dev routes are for this machine only. Public traffic arrives through Caddy + an SSH tunnel, so it
+  // reaches us from 127.0.0.1 but carries proxy headers: refuse those, and any non-loopback client.
+  app.addHook('onRequest', async (req, reply) => {
+    if (!req.url.toLowerCase().startsWith('/dev')) return;
+    const proxied =
+      req.headers['x-forwarded-for'] !== undefined || req.headers.forwarded !== undefined;
+    const ip = req.socket.remoteAddress ?? req.ip;
+    const loopback = ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+    if (proxied || !loopback) return reply.code(404).send({ error: 'not found' });
+  });
+
   app.get('/health', async () => ({ ok: true }));
 
   // P1-4: anyone holding a receipt message can check it. Payloads are masked when issued.
