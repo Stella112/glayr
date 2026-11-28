@@ -311,6 +311,36 @@ export class GlayrRuntime {
   }
 
   /** /pair <code> from Telegram. */
+  private bigOrderLimit: number | undefined;
+  bigOrderUsd(): number {
+    return this.bigOrderLimit ?? this.d.bigOrderUsd ?? 500;
+  }
+  setBigOrderUsd(v: number): void {
+    this.bigOrderLimit = v;
+  }
+
+  /** Mini App "revoke": unbind the glasses from the owner. The glasses go back to the pairing screen. */
+  async unpair(tgUserId: number): Promise<string> {
+    if (this.ownerTgId !== tgUserId) return 'These glasses are not paired to you.';
+    await this.d.trade.kill(); // never leave orders protected by a session nobody can see
+    this.d.db
+      .prepare(
+        'UPDATE sessions SET user_id = NULL WHERE user_id = (SELECT id FROM users WHERE tg_user_id = ?)',
+      )
+      .run(tgUserId);
+    audit(this.d.db, `tg:${tgUserId}`, 'UNPAIRED', {}, this.d.now());
+    this.ownerTgId = undefined;
+    for (const id of this.connected) {
+      const s = this.sessions.get(id);
+      if (!s) continue;
+      delete s.tgUserId;
+      this.d.sendToGlasses(id, { type: 'mic', on: false });
+      this.d.sendToGlasses(id, { type: 'session', sessionId: id, paired: false });
+      this.showPairCode(s, this.d.now());
+    }
+    return 'Glasses unpaired. Trading was stopped and the microphone switched off.';
+  }
+
   pair(tgUserId: number, code: string): { ok: true } | { ok: false; reason: string } {
     const now = this.d.now();
     const s = [...this.sessions.values()].find(
@@ -1142,7 +1172,7 @@ export class GlayrRuntime {
     const usd = size * price;
     const asset = st.asset.split('-')[0] ?? 'BTC';
     const now = this.d.now();
-    if (usd >= (this.d.bigOrderUsd ?? 500)) {
+    if (usd >= this.bigOrderUsd()) {
       this.pendingOrder = { side, px, sz, usd, expiresAt: now + 30_000 };
       audit(this.d.db, 'trade', 'ORDER_CONFIRM_REQUESTED', { side, sz, px, usd }, now);
       this.show({

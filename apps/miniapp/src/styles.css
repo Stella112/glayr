@@ -147,3 +147,38 @@ footer {
   margin-top: 18px;
   font-size: 15px;
 }
+label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.list {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.list li {
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.evidence {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+button.danger {
+  background: var(--err);
+  color: #fff;
+}
+a {
+  color: var(--accent);
+}

@@ -8,11 +8,35 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { audit, upsertUser, type DB } from './db.ts';
 import { validateInitData } from './initData.ts';
 import { hashCodeWord, seal } from './secretBox.ts';
+import type { ReceiptStore } from './receipts.ts';
 
 export interface OkxCreds {
   apiKey: string;
   secret: string;
   passphrase: string;
+}
+
+/** Trading safety policy set in the Mini App (applied live). */
+export interface TradingPolicy {
+  maxSessionMin: number; // 5–480
+  maxOpenOrders: number; // 1–50
+  bigOrderUsd: number; // 10–100000
+}
+
+export function validPolicy(v: Record<string, unknown>): TradingPolicy | string {
+  const n = (k: string) => Number(v[k]);
+  const p = {
+    maxSessionMin: n('maxSessionMin'),
+    maxOpenOrders: n('maxOpenOrders'),
+    bigOrderUsd: n('bigOrderUsd'),
+  };
+  if (!Number.isInteger(p.maxSessionMin) || p.maxSessionMin < 5 || p.maxSessionMin > 480)
+    return 'Session length must be 5–480 minutes.';
+  if (!Number.isInteger(p.maxOpenOrders) || p.maxOpenOrders < 1 || p.maxOpenOrders > 50)
+    return 'Open-order limit must be 1–50.';
+  if (!Number.isFinite(p.bigOrderUsd) || p.bigOrderUsd < 10 || p.bigOrderUsd > 100_000)
+    return 'Large-order threshold must be $10–$100,000.';
+  return p;
 }
 
 export interface MiniAppDeps {
@@ -24,6 +48,14 @@ export interface MiniAppDeps {
   /** Asks OKX demo which permissions the key has; must refuse withdraw (assertNoWithdrawPermission). */
   /** P1-4: called after a new SOS code word is saved (switches the glasses mic). */
   onCodeWordSet?: () => void;
+  /** Owner-only screens (receipts, warnings, policy, revoke): the paired Telegram user. */
+  isOwner?: (tgUserId: number) => boolean;
+  /** Called with the new OKX key after it is saved, or undefined after revoke (server falls back to .env). */
+  onOkxKeyChanged?: (creds: OkxCreds | undefined) => void;
+  policy?: { get(): TradingPolicy; set(p: TradingPolicy): void };
+  unpair?: (tgUserId: number) => Promise<string>;
+  receipts?: Pick<ReceiptStore, 'verify'>;
+  publicBaseUrl?: string;
   checkOkxKey: (
     c: OkxCreds,
   ) => Promise<{ ok: true; perms: string[] } | { ok: false; reason: string }>;
@@ -116,6 +148,7 @@ export function registerMiniAppApi(app: FastifyInstance, d: MiniAppDeps): void {
         .run(userId, blob, check.perms.join(','), d.now());
     })();
     audit(d.db, `tg:${tg}`, 'OKX_KEY_SAVED', { perms: check.perms }, d.now());
+    d.onOkxKeyChanged?.(creds as OkxCreds);
     return { ok: true, perms: check.perms };
   });
 
@@ -132,5 +165,110 @@ export function registerMiniAppApi(app: FastifyInstance, d: MiniAppDeps): void {
     audit(d.db, `tg:${tg}`, 'CODE_WORD_SET', {}, d.now());
     d.onCodeWordSet?.();
     return { ok: true };
+  });
+
+  /** Owner-only guard for the control-centre screens. */
+  const owner = (req: FastifyRequest, reply: FastifyReply): number | undefined => {
+    const tg = auth(req, reply);
+    if (tg === undefined) return undefined;
+    if (d.isOwner && !d.isOwner(tg)) {
+      void reply
+        .code(403)
+        .send({ error: 'Only the account paired with these glasses can do this.' });
+      return undefined;
+    }
+    return tg;
+  };
+
+  app.get('/api/policy', async (req, reply) => {
+    if (owner(req, reply) === undefined) return reply;
+    if (!d.policy) return reply.code(404).send({ error: 'not available' });
+    return d.policy.get();
+  });
+
+  app.post('/api/policy', async (req, reply) => {
+    const tg = owner(req, reply);
+    if (tg === undefined) return reply;
+    if (!d.policy) return reply.code(404).send({ error: 'not available' });
+    const p = validPolicy(body(req));
+    if (typeof p === 'string') return reply.code(400).send({ error: p });
+    d.policy.set(p);
+    audit(d.db, `tg:${tg}`, 'POLICY_SET', p, d.now());
+    return { ok: true, policy: p };
+  });
+
+  app.get('/api/receipts', async (req, reply) => {
+    if (owner(req, reply) === undefined) return reply;
+    const rows = d.db
+      .prepare('SELECT id, kind, created_at t, signature s FROM receipts ORDER BY id DESC LIMIT 20')
+      .all() as Array<{ id: number; kind: string; t: number; s: string }>;
+    return rows.map((r) => {
+      const v = d.receipts?.verify(r.id);
+      return {
+        id: r.id,
+        kind: r.kind,
+        createdAt: r.t,
+        valid: v?.valid ?? false,
+        sha256: v && v.valid ? v.sha256 : null,
+        verifyUrl: d.publicBaseUrl ? `${d.publicBaseUrl}/verify/${r.id}?sig=${r.s}` : null,
+      };
+    });
+  });
+
+  app.get('/api/warnings', async (req, reply) => {
+    if (owner(req, reply) === undefined) return reply;
+    const rows = d.db
+      .prepare(
+        `SELECT v.result risk, v.reasons_json codes, v.created_at t, e.masked_text text
+           FROM verdicts v LEFT JOIN evidence e ON e.message_id = v.subject_id
+          WHERE v.kind = 'guard' AND v.result != 'LOW' ORDER BY v.id DESC LIMIT 20`,
+      )
+      .all() as Array<{ risk: string; codes: string; t: number; text: string | null }>;
+    return rows.map((r) => ({
+      risk: r.risk,
+      codes: (() => {
+        try {
+          return JSON.parse(r.codes) as string[];
+        } catch {
+          return [];
+        }
+      })(),
+      createdAt: r.t,
+      evidence: r.text, // already masked when stored
+    }));
+  });
+
+  app.post('/api/revoke', async (req, reply) => {
+    const tg = owner(req, reply);
+    if (tg === undefined) return reply;
+    const what = body(req).what;
+    const userId = upsertUser(d.db, tg, d.now());
+    let msg: string;
+    switch (what) {
+      case 'okx':
+        d.db
+          .prepare("DELETE FROM exchange_keys WHERE user_id = ? AND exchange = 'okx-demo'")
+          .run(userId);
+        d.onOkxKeyChanged?.(undefined);
+        msg = 'Exchange key deleted. Glayr no longer uses it.';
+        break;
+      case 'codeword':
+        d.db.prepare('UPDATE users SET code_word_hash = NULL WHERE id = ?').run(userId);
+        d.onCodeWordSet?.();
+        msg = 'SOS word removed. The glasses microphone is off.';
+        break;
+      case 'contact':
+        d.db.prepare('UPDATE users SET trusted_contact_tg_id = NULL WHERE id = ?').run(userId);
+        msg = 'Trusted contact removed.';
+        break;
+      case 'pairing':
+        if (!d.unpair) return reply.code(404).send({ error: 'not available' });
+        msg = await d.unpair(tg);
+        break;
+      default:
+        return reply.code(400).send({ error: 'Choose okx, codeword, contact or pairing.' });
+    }
+    audit(d.db, `tg:${tg}`, 'REVOKED', { what }, d.now());
+    return { ok: true, message: msg };
   });
 }

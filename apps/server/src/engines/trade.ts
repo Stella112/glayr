@@ -152,11 +152,32 @@ export class TradeEngine {
   private busy: Promise<void> = Promise.resolve();
   private readonly listeners: Array<(e: TradeEvent) => void> = [];
   private readonly exchange: DeadMansSwitchExchange;
-  private readonly cfg: TradeConfig;
+  private cfg: TradeConfig;
 
   constructor(exchange: DeadMansSwitchExchange, cfg: TradeConfig) {
     this.exchange = exchange;
-    this.cfg = cfg;
+    this.cfg = { ...cfg };
+  }
+
+  /** Mini App trading policy: applies from the next check (session length is measured from arming). */
+  updateLimits(l: { maxSessionS?: number | null; maxOpenOrders?: number | null }): void {
+    const next: TradeConfig = { ...this.cfg };
+    if (l.maxSessionS !== undefined) {
+      if (l.maxSessionS === null) delete next.maxSessionS;
+      else next.maxSessionS = l.maxSessionS;
+    }
+    if (l.maxOpenOrders !== undefined) {
+      if (l.maxOpenOrders === null) delete next.maxOpenOrders;
+      else next.maxOpenOrders = l.maxOpenOrders;
+    }
+    this.cfg = next;
+  }
+
+  limits(): { maxSessionS?: number; maxOpenOrders?: number } {
+    return {
+      ...(this.cfg.maxSessionS !== undefined ? { maxSessionS: this.cfg.maxSessionS } : {}),
+      ...(this.cfg.maxOpenOrders !== undefined ? { maxOpenOrders: this.cfg.maxOpenOrders } : {}),
+    };
   }
 
   onEvent(fn: (e: TradeEvent) => void): () => void {

@@ -40,6 +40,7 @@ import { TradeEngine } from './engines/trade.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
 import { ReceiptStore } from './receipts.ts';
 import { latestStoredOkxKey } from './storedKeys.ts';
+import { validPolicy, type TradingPolicy } from './miniappApi.ts';
 import { loadOfficials } from './officials.ts';
 import { GlayrRuntime, type Notifier } from './runtime.ts';
 
@@ -85,13 +86,12 @@ const db = openDb(env.GLAYR_DB ?? 'glayr.sqlite');
 
 // Prefer the key added in the Mini App (P1-1, sealed with MASTER_KEY); otherwise the .env demo key.
 const storedOkx = latestStoredOkxKey(db, masterKey);
-const okx = new OkxDemoAdapter(
-  storedOkx ?? {
-    apiKey: need('OKX_DEMO_API_KEY'),
-    secret: need('OKX_DEMO_API_SECRET'),
-    passphrase: need('OKX_DEMO_PASSPHRASE'),
-  },
-);
+const envOkx = {
+  apiKey: need('OKX_DEMO_API_KEY'),
+  secret: need('OKX_DEMO_API_SECRET'),
+  passphrase: need('OKX_DEMO_PASSPHRASE'),
+};
+const okx = new OkxDemoAdapter(storedOkx ?? envOkx);
 console.log(
   `[glayr] OKX demo key: ${storedOkx ? 'from the Mini App (encrypted store)' : 'from .env'}`,
 );
@@ -148,6 +148,25 @@ const runtime = new GlayrRuntime({
     : {}),
 });
 
+// Trading safety policy from the Mini App, kept in a settings table and applied live.
+db.exec('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+const defaultPolicy: TradingPolicy = {
+  maxSessionMin: num('TRADE_MAX_SESSION_MIN', 120),
+  maxOpenOrders: num('TRADE_MAX_OPEN_ORDERS', 10),
+  bigOrderUsd: num('BIG_ORDER_USD', 500),
+};
+function readPolicy(): TradingPolicy {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'trading_policy'").get() as
+    { value: string } | undefined;
+  const saved = row ? validPolicy(JSON.parse(row.value) as Record<string, unknown>) : undefined;
+  return saved && typeof saved !== 'string' ? saved : defaultPolicy;
+}
+function applyPolicy(p: TradingPolicy): void {
+  trade.updateLimits({ maxSessionS: p.maxSessionMin * 60, maxOpenOrders: p.maxOpenOrders });
+  runtime.setBigOrderUsd(p.bigOrderUsd);
+}
+applyPolicy(readPolicy());
+
 const { bot, notifier: botNotifier } = createBot(
   need('TELEGRAM_BOT_TOKEN'),
   runtime,
@@ -185,6 +204,20 @@ const app = await buildApp({
     now: Date.now,
     pair: (tg, code) => runtime.pair(tg, code),
     onCodeWordSet: () => runtime.refreshMic(),
+    isOwner: (tg) => runtime.isOwner(tg),
+    onOkxKeyChanged: (c) => okx.setCredentials(c ?? envOkx),
+    policy: {
+      get: readPolicy,
+      set: (p) => {
+        db.prepare(
+          "INSERT INTO settings (key, value) VALUES ('trading_policy', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ).run(JSON.stringify(p));
+        applyPolicy(p);
+      },
+    },
+    unpair: (tg) => runtime.unpair(tg),
+    receipts,
+    publicBaseUrl,
     // Ask OKX demo what the submitted key may do; refuse withdraw, require at least read access.
     checkOkxKey: async (c) => {
       try {

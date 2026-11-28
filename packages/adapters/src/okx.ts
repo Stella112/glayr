@@ -77,7 +77,7 @@ export class OkxDemoAdapter {
   readonly asset: string;
   readonly minWindowS = OKX_MIN_WINDOW_S;
   readonly maxWindowS = OKX_MAX_WINDOW_S;
-  private readonly creds: OkxCredentials;
+  private creds: OkxCredentials;
   private readonly host: string;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => Date;
@@ -143,6 +143,11 @@ export class OkxDemoAdapter {
   }
 
   // ── Dead-man's switch (implements the server's DeadMansSwitchExchange) ──────────────────────────────────
+
+  /** Swap the key live (Mini App add / revoke). The next request signs with the new key. */
+  setCredentials(creds: OkxCredentials): void {
+    this.creds = creds;
+  }
 
   async checkReady(): Promise<
     { ok: true } | { ok: false; reason: 'KEYS_INVALID' | 'EXCHANGE_UNREACHABLE'; detail: string }

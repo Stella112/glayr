@@ -139,3 +139,95 @@ describe('Mini App setup flow', () => {
     expect(r.statusCode).toBe(400);
   });
 });
+
+describe('Mini App control centre (owner only)', () => {
+  let app2: FastifyInstance;
+  let policy = { maxSessionMin: 120, maxOpenOrders: 10, bigOrderUsd: 500 };
+  let keyChanges: Array<unknown>;
+  let unpaired: number[];
+  beforeEach(async () => {
+    keyChanges = [];
+    unpaired = [];
+    policy = { maxSessionMin: 120, maxOpenOrders: 10, bigOrderUsd: 500 };
+    app2 = Fastify();
+    app2.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_r, b, done) =>
+      done(null, b),
+    );
+    registerMiniAppApi(app2, {
+      db,
+      botToken: TOKEN,
+      masterKey: MASTER,
+      now: () => NOW,
+      pair: () => ({ ok: true }),
+      checkOkxKey: async () => ({ ok: true, perms: ['read_only', 'trade'] }),
+      isOwner: (tg) => tg === TG,
+      onOkxKeyChanged: (c) => void keyChanges.push(c),
+      policy: { get: () => policy, set: (p) => void (policy = p) },
+      unpair: async (tg) => {
+        unpaired.push(tg);
+        return 'Glasses unpaired.';
+      },
+      publicBaseUrl: 'https://glayr.test',
+    });
+    await app2.ready();
+  });
+  afterEach(async () => app2.close());
+  const go = (method: 'GET' | 'POST', url: string, payload?: unknown, who = TG) =>
+    app2.inject({
+      method,
+      url,
+      headers: {
+        authorization: `tma ${initData(who)}`,
+        ...(payload ? { 'content-type': 'application/json' } : {}),
+      },
+      ...(payload ? { payload: JSON.stringify(payload) } : {}),
+    });
+
+  it('another Telegram user gets 403 on every control-centre route', async () => {
+    for (const [m, u] of [
+      ['GET', '/api/policy'],
+      ['GET', '/api/receipts'],
+      ['GET', '/api/warnings'],
+      ['POST', '/api/revoke'],
+    ] as const) {
+      expect((await go(m, u, m === 'POST' ? { what: 'okx' } : undefined, 4242)).statusCode).toBe(
+        403,
+      );
+    }
+  });
+
+  it('policy: read, validate, save', async () => {
+    expect((await go('GET', '/api/policy')).json()).toEqual(policy);
+    expect(
+      (await go('POST', '/api/policy', { maxSessionMin: 2, maxOpenOrders: 5, bigOrderUsd: 100 }))
+        .statusCode,
+    ).toBe(400);
+    const ok = await go('POST', '/api/policy', {
+      maxSessionMin: 30,
+      maxOpenOrders: 3,
+      bigOrderUsd: 250,
+    });
+    expect(ok.json()).toMatchObject({ ok: true });
+    expect(policy).toEqual({ maxSessionMin: 30, maxOpenOrders: 3, bigOrderUsd: 250 });
+  });
+
+  it('saving and revoking the OKX key notifies the server both times', async () => {
+    await go('POST', '/api/keys/okx', { apiKey: 'k', secret: 's', passphrase: 'p' });
+    expect(keyChanges).toEqual([{ apiKey: 'k', secret: 's', passphrase: 'p' }]);
+    expect((await go('POST', '/api/revoke', { what: 'okx' })).json()).toMatchObject({ ok: true });
+    expect(keyChanges.at(-1)).toBeUndefined();
+    expect(db.prepare('SELECT COUNT(*) n FROM exchange_keys').get()).toEqual({ n: 0 });
+  });
+
+  it('revoke code word, contact and pairing', async () => {
+    await go('POST', '/api/codeword', { word: 'blue mango' });
+    await go('POST', '/api/revoke', { what: 'codeword' });
+    expect(db.prepare('SELECT code_word_hash h FROM users').get()).toEqual({ h: null });
+    expect((await go('POST', '/api/revoke', { what: 'contact' })).statusCode).toBe(200);
+    expect((await go('POST', '/api/revoke', { what: 'pairing' })).json()).toMatchObject({
+      message: 'Glasses unpaired.',
+    });
+    expect(unpaired).toEqual([TG]);
+    expect((await go('POST', '/api/revoke', { what: 'everything' })).statusCode).toBe(400);
+  });
+});
