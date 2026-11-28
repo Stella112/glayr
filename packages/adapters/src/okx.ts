@@ -165,6 +165,13 @@ export class OkxDemoAdapter {
     }
   }
 
+  /** Permission labels OKX reports for this key (e.g. "read_only", "trade", "withdraw"). */
+  async keyPermissions(): Promise<string[]> {
+    // VERIFIED: docs #trading-account-rest-api-get-account-configuration (perm), fixtures/okx/probe.json
+    const [cfg] = await this.request<{ perm: string }>('GET', '/api/v5/account/config');
+    return (cfg?.perm ?? '').split(',').filter(Boolean);
+  }
+
   async heartbeat(windowS: number): Promise<void> {
     if (!(windowS >= OKX_MIN_WINDOW_S && windowS <= OKX_MAX_WINDOW_S)) {
       throw new Error(

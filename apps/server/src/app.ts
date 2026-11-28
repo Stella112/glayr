@@ -13,6 +13,7 @@ import type { GlayrRuntime } from './runtime.ts';
 import { parseChargeSuccess } from './paystackWebhook.ts';
 import { devPanelHtml } from './devPanel.ts';
 import type { ReceiptStore } from './receipts.ts';
+import { registerMiniAppApi, type MiniAppDeps } from './miniappApi.ts';
 
 export interface AppOptions {
   runtime: GlayrRuntime;
@@ -26,6 +27,8 @@ export interface AppOptions {
   now?: () => number;
   /** P1-4: public receipt check. */
   receipts?: ReceiptStore;
+  /** P1-1: Mini App API under /api (initData-authenticated). */
+  miniApp?: MiniAppDeps;
 }
 
 /** Sends a message to one glasses session if it is connected. */
@@ -58,6 +61,7 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
   });
 
   app.get('/health', async () => ({ ok: true }));
+  if (o.miniApp) registerMiniAppApi(app, o.miniApp);
 
   // P1-4: anyone holding a receipt message can check it. Payloads are masked when issued.
   app.get('/verify/:id', async (req, reply) => {

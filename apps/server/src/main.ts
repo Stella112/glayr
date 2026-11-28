@@ -4,7 +4,12 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { assertSafeBoot, parseDotEnv, parseHexKey32 } from '@glayr/shared';
+import {
+  assertNoWithdrawPermission,
+  assertSafeBoot,
+  parseDotEnv,
+  parseHexKey32,
+} from '@glayr/shared';
 import { OkxDemoAdapter, PaystackTestAdapter } from '@glayr/adapters';
 import type { WebSocket } from 'ws';
 import { buildApp, makeGlassesSender } from './app.ts';
@@ -25,7 +30,7 @@ const env: Record<string, string | undefined> = {
 assertSafeBoot(env);
 // Both 32-byte keys are required: no unsigned receipts, no unencrypted exchange keys.
 const receiptKey = Buffer.from(parseHexKey32('RECEIPT_HMAC_KEY', env.RECEIPT_HMAC_KEY));
-parseHexKey32('MASTER_KEY', env.MASTER_KEY);
+const masterKey = parseHexKey32('MASTER_KEY', env.MASTER_KEY);
 
 const need = (k: string): string => {
   const v = env[k];
@@ -98,6 +103,26 @@ const app = await buildApp({
   dev,
   devActions: { placeDemoOrders },
   receipts,
+  miniApp: {
+    db,
+    botToken: need('TELEGRAM_BOT_TOKEN'),
+    masterKey,
+    now: Date.now,
+    pair: (tg, code) => runtime.pair(tg, code),
+    // Ask OKX demo what the submitted key may do; refuse withdraw, require at least read access.
+    checkOkxKey: async (c) => {
+      try {
+        const perms = await new OkxDemoAdapter(c).keyPermissions();
+        assertNoWithdrawPermission(perms);
+        if (!perms.includes('read_only') && !perms.includes('trade')) {
+          return { ok: false, reason: 'This key has no read or trade permission.' };
+        }
+        return { ok: true, perms };
+      } catch (e) {
+        return { ok: false, reason: `OKX demo refused the key: ${(e as Error).message}` };
+      }
+    },
+  },
 });
 
 await app.listen({ host: '127.0.0.1', port });
