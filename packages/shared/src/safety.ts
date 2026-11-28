@@ -45,6 +45,8 @@ export const ALLOWED_HOSTS = {
   econ: ['www.federalreserve.gov'],
   // Fortytwo (optional AI reader; reads only, never acts). VERIFIED: docs.fortytwo.network/docs/quickstart.md
   ai: ['api.fortytwo.network'],
+  // Supabase project hosts are matched by pattern (SUPABASE_HOST below); this list stays empty.
+  supabase: [],
 } as const satisfies Record<string, readonly string[]>;
 
 export type ServiceName = keyof typeof ALLOWED_HOSTS;
@@ -62,6 +64,9 @@ export const DENIED_HOSTS: Readonly<Record<string, string>> = {
 
 export const BSC_TESTNET_CHAIN_ID = 97;
 export const OKX_DEMO_HEADER = 'x-simulated-trading';
+
+/** A Supabase project's API host (project refs are 20 lowercase letters/digits). Records only, no money. */
+export const SUPABASE_HOST = /^[a-z0-9]{20}\.supabase\.co$/;
 
 const ALL_ALLOWED: ReadonlySet<string> = new Set(Object.values(ALLOWED_HOSTS).flat());
 
@@ -89,6 +94,8 @@ export function assertAllowedUrl(raw: string, service?: ServiceName): URL {
   }
 
   const allowed: ReadonlySet<string> = service ? new Set(ALLOWED_HOSTS[service]) : ALL_ALLOWED;
+  // VERIFIED: supabase.com/docs/guides/api/creating-routes — https://<project_ref>.supabase.co/rest/v1
+  if ((service === 'supabase' || !service) && SUPABASE_HOST.test(host)) return url;
   if (!allowed.has(host)) {
     throw new SafetyError(
       `host ${host} is not on the ${service ?? 'global'} demo/testnet allowlist`,

@@ -44,6 +44,7 @@ import { buildApp, makeGlassesSender } from './app.ts';
 import { createBot } from './bot.ts';
 import { openDb } from './db.ts';
 import { TradeEngine } from './engines/trade.ts';
+import { SupabaseReplicator } from './replicate.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
 import { ReceiptStore } from './receipts.ts';
 import { latestStoredOkxKey } from './storedKeys.ts';
@@ -525,6 +526,24 @@ async function startMeetNow(
   ].join('\n');
 }
 let meetBusy = false;
+// Supabase: permanent record of receipts, masked evidence and audit (optional; SQLite stays the engine).
+const replicator =
+  env.SUPABASE_URL && env.SUPABASE_SERVICE_ROLE_KEY
+    ? new SupabaseReplicator(db, { url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_ROLE_KEY })
+    : undefined;
+console.log(
+  `[glayr] Supabase record: ${replicator ? 'on' : 'off (no SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY)'}`,
+);
+let replicating = false;
+const replicateTimer = setInterval(() => {
+  if (!replicator || replicating) return;
+  replicating = true;
+  replicator
+    .syncOnce()
+    .catch((e) => console.error('[glayr] Supabase sync failed:', (e as Error).message))
+    .finally(() => (replicating = false));
+}, 30_000);
+
 const meetTimer = setInterval(() => {
   if (meetBusy || !meetReader || !meetTo || meetScanned === undefined || !runtime.activeMeet())
     return;
@@ -580,6 +599,7 @@ async function shutdown(sig: string): Promise<void> {
   clearInterval(fomcRefreshTimer);
   clearInterval(fomcTimer);
   clearInterval(meetTimer);
+  clearInterval(replicateTimer);
   await bot.stop().catch(() => undefined);
   await app.close().catch(() => undefined);
   db.close();
