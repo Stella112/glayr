@@ -1122,3 +1122,24 @@ describe('SOS carries transaction details', () => {
     expect(sos).not.toContain('Ada');
   });
 });
+
+describe('preferences apply live', () => {
+  it('a longer hold requirement means a 1.6 s press no longer confirms', async () => {
+    const id = pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    await rt.handleForward(OWNER, {
+      text: 'Hello, this is Bybit Support. Withdrawal pending.',
+      chatId: '1',
+      messageId: '1',
+    });
+    rt.setPrefs({ holdMs: 2_500 });
+    await rt.input(id, 'long_press');
+    clock += 1_600;
+    await rt.input(id, 'long_press_release');
+    expect(sent.some((s) => s.to === CONTACT)).toBe(false);
+    await rt.input(id, 'long_press');
+    clock += 2_600;
+    await rt.input(id, 'long_press_release');
+    expect(sent.some((s) => s.to === CONTACT && /SOS/.test(s.text))).toBe(true);
+  });
+});

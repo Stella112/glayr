@@ -43,6 +43,31 @@ export function validPolicy(v: Record<string, unknown>): TradingPolicy | string 
   return p;
 }
 
+/** Preferences set in the Mini App (applied live; stored server-side). */
+export interface UserPrefs {
+  nameThreshold: number; // 0.80–0.95: payer/buyer name similarity needed for "name matches"
+  payWindowMin: number; // 5–120: how long a P2P buyer has to pay
+  holdSeconds: number; // 1.0–3.0: how long a confirming hold must last
+  voiceSos: boolean; // listen for the spoken SOS word
+  screeningPaused: boolean; // pause Chat Automation screening
+}
+
+export function validPrefs(v: Record<string, unknown>): UserPrefs | string {
+  const p = {
+    nameThreshold: Number(v.nameThreshold),
+    payWindowMin: Number(v.payWindowMin),
+    holdSeconds: Number(v.holdSeconds),
+    voiceSos: v.voiceSos === true,
+    screeningPaused: v.screeningPaused === true,
+  };
+  if (!(p.nameThreshold >= 0.8 && p.nameThreshold <= 0.95))
+    return 'Name match must be between 0.80 and 0.95.';
+  if (!Number.isInteger(p.payWindowMin) || p.payWindowMin < 5 || p.payWindowMin > 120)
+    return 'Payment window must be 5–120 minutes.';
+  if (!(p.holdSeconds >= 1 && p.holdSeconds <= 3)) return 'Hold length must be 1–3 seconds.';
+  return p;
+}
+
 export interface MiniAppDeps {
   db: DB;
   botToken: string;
@@ -58,6 +83,7 @@ export interface MiniAppDeps {
   onOkxKeyChanged?: (creds: OkxCreds | undefined) => void;
   policy?: { get(): TradingPolicy; set(p: TradingPolicy): void };
   unpair?: (tgUserId: number) => Promise<string>;
+  prefs?: { get(): UserPrefs; set(p: UserPrefs): void };
   receipts?: Pick<ReceiptStore, 'verify'>;
   publicBaseUrl?: string;
   checkOkxKey: (
@@ -274,5 +300,38 @@ export function registerMiniAppApi(app: FastifyInstance, d: MiniAppDeps): void {
     }
     audit(d.db, `tg:${tg}`, 'REVOKED', { what }, d.now());
     return { ok: true, message: msg };
+  });
+
+  app.get('/api/settings', async (req, reply) => {
+    if (owner(req, reply) === undefined) return reply;
+    if (!d.prefs) return reply.code(404).send({ error: 'not available' });
+    const conn = (() => {
+      try {
+        return d.db
+          .prepare(
+            'SELECT is_enabled e, can_reply r, (SELECT COUNT(*) FROM business_chats c WHERE c.connection_id = b.id) n FROM business_connections b ORDER BY updated_at DESC LIMIT 1',
+          )
+          .get() as { e: number; r: number; n: number } | undefined;
+      } catch {
+        return undefined; // Chat Automation tables not created yet
+      }
+    })();
+    return {
+      prefs: d.prefs.get(),
+      chatAutomation: conn
+        ? { connected: Boolean(conn.e), canReply: Boolean(conn.r), chatsScreened: conn.n }
+        : { connected: false, canReply: false, chatsScreened: 0 },
+    };
+  });
+
+  app.post('/api/settings', async (req, reply) => {
+    const tg = owner(req, reply);
+    if (tg === undefined) return reply;
+    if (!d.prefs) return reply.code(404).send({ error: 'not available' });
+    const p = validPrefs(body(req));
+    if (typeof p === 'string') return reply.code(400).send({ error: p });
+    d.prefs.set(p);
+    audit(d.db, `tg:${tg}`, 'PREFS_SET', p, d.now());
+    return { ok: true, prefs: p };
   });
 }

@@ -70,7 +70,7 @@ export function registerBusiness(bot: Bot, runtime: GlayrRuntime, db: DB): void 
     const conn = db
       .prepare('SELECT user_tg u, is_enabled e FROM business_connections WHERE id = ?')
       .get(connectionId) as { u: number; e: number } | undefined;
-    if (!conn || !conn.e || !runtime.isOwner(conn.u)) return;
+    if (!conn || !conn.e || !runtime.isOwner(conn.u) || runtime.prefs.screeningPaused) return;
     if (m.from?.id === conn.u) return; // the user's own outgoing messages are never screened
     const text = m.text ?? m.caption;
     if (!text) return;

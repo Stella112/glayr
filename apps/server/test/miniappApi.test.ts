@@ -236,3 +236,66 @@ describe('Mini App control centre (owner only)', () => {
     expect((await go('POST', '/api/revoke', { what: 'everything' })).statusCode).toBe(400);
   });
 });
+
+describe('Mini App settings (payment verification, confirmations, voice, chats)', () => {
+  it('validates, saves and reports Chat Automation status; other users get 403', async () => {
+    let saved: unknown;
+    const a = Fastify();
+    a.addContentTypeParser('application/json', { parseAs: 'buffer' }, (_r, b, done) =>
+      done(null, b),
+    );
+    registerMiniAppApi(a, {
+      db,
+      botToken: TOKEN,
+      masterKey: MASTER,
+      now: () => NOW,
+      pair: () => ({ ok: true }),
+      checkOkxKey: async () => ({ ok: true, perms: [] }),
+      isOwner: (tg) => tg === TG,
+      prefs: {
+        get: () => ({
+          nameThreshold: 0.85,
+          payWindowMin: 15,
+          holdSeconds: 1.5,
+          voiceSos: true,
+          screeningPaused: false,
+        }),
+        set: (p) => void (saved = p),
+      },
+    });
+    await a.ready();
+    const go = (method: 'GET' | 'POST', payload?: unknown, who = TG) =>
+      a.inject({
+        method,
+        url: '/api/settings',
+        headers: {
+          authorization: `tma ${initData(who)}`,
+          ...(payload ? { 'content-type': 'application/json' } : {}),
+        },
+        ...(payload ? { payload: JSON.stringify(payload) } : {}),
+      });
+    expect((await go('GET')).json()).toMatchObject({
+      chatAutomation: { connected: false, chatsScreened: 0 },
+    });
+    expect((await go('GET', undefined, 4242)).statusCode).toBe(403);
+    expect(
+      (await go('POST', { nameThreshold: 0.5, payWindowMin: 15, holdSeconds: 1.5 })).statusCode,
+    ).toBe(400);
+    const ok = await go('POST', {
+      nameThreshold: 0.9,
+      payWindowMin: 30,
+      holdSeconds: 2,
+      voiceSos: false,
+      screeningPaused: true,
+    });
+    expect(ok.statusCode).toBe(200);
+    expect(saved).toEqual({
+      nameThreshold: 0.9,
+      payWindowMin: 30,
+      holdSeconds: 2,
+      voiceSos: false,
+      screeningPaused: true,
+    });
+    await a.close();
+  });
+});

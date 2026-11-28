@@ -45,7 +45,7 @@ import { TradeEngine } from './engines/trade.ts';
 import { MockWalletHistoryAdapter } from './engines/truth.ts';
 import { ReceiptStore } from './receipts.ts';
 import { latestStoredOkxKey } from './storedKeys.ts';
-import { validPolicy, type TradingPolicy } from './miniappApi.ts';
+import { validPolicy, validPrefs, type TradingPolicy, type UserPrefs } from './miniappApi.ts';
 import { loadOfficials } from './officials.ts';
 import { affectedAssets, detectCampaigns } from './engines/watchCampaigns.ts';
 import { businessReplySender } from './businessBot.ts';
@@ -187,6 +187,31 @@ function applyPolicy(p: TradingPolicy): void {
 }
 applyPolicy(readPolicy());
 
+// Mini App preferences (payment verification, confirmations, voice, chat screening), stored and applied live.
+const defaultPrefs: UserPrefs = {
+  nameThreshold: Number(env.NAME_MATCH_THRESHOLD) || 0.85,
+  payWindowMin: 15,
+  holdSeconds: 1.5,
+  voiceSos: true,
+  screeningPaused: false,
+};
+function readPrefs(): UserPrefs {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'prefs'").get() as
+    { value: string } | undefined;
+  const saved = row ? validPrefs(JSON.parse(row.value) as Record<string, unknown>) : undefined;
+  return saved && typeof saved !== 'string' ? saved : defaultPrefs;
+}
+function applyPrefs(p: UserPrefs): void {
+  runtime.setPrefs({
+    nameThreshold: p.nameThreshold,
+    payWindowS: p.payWindowMin * 60,
+    holdMs: Math.round(p.holdSeconds * 1000),
+    voiceSos: p.voiceSos,
+    screeningPaused: p.screeningPaused,
+  });
+}
+applyPrefs(readPrefs());
+
 const { bot, notifier: botNotifier } = createBot(
   need('TELEGRAM_BOT_TOKEN'),
   runtime,
@@ -237,6 +262,15 @@ const app = await buildApp({
       },
     },
     unpair: (tg) => runtime.unpair(tg),
+    prefs: {
+      get: readPrefs,
+      set: (p) => {
+        db.prepare(
+          "INSERT INTO settings (key, value) VALUES ('prefs', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        ).run(JSON.stringify(p));
+        applyPrefs(p);
+      },
+    },
     receipts,
     publicBaseUrl,
     // Ask OKX demo what the submitted key may do; refuse withdraw, require at least read access.

@@ -202,6 +202,21 @@ export class GlayrRuntime {
   private alertKind: 'guard' | 'watch' | 'event' = 'guard';
   /** Event (P2-1): a listening session the user started with /event on. */
   private eventListening = false;
+  /**
+   * Mini App preferences (applied live): payment verification (name-match threshold, order payment window),
+   * confirmation hold length, spoken SOS on/off, and whether Chat Automation screening is paused.
+   */
+  readonly prefs = {
+    nameThreshold: 0.85,
+    payWindowS: 900,
+    holdMs: HOLD_TO_CONFIRM_MS,
+    voiceSos: true,
+    screeningPaused: false,
+  };
+  setPrefs(p: Partial<typeof this.prefs>): void {
+    Object.assign(this.prefs, p);
+    this.refreshMic();
+  }
   /** Trading policy: pause entries on market events (Mini App, default on). */
   private eventAutoPause = true;
   setEventAutoPause(on: boolean): void {
@@ -587,6 +602,7 @@ export class GlayrRuntime {
   micWanted(): boolean {
     if (!this.d.stt || this.ownerTgId === undefined) return false;
     if (this.eventListening || this.recording) return true;
+    if (!this.prefs.voiceSos) return false;
     const row = this.d.db
       .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
       .get(this.ownerTgId) as { h: string | null } | undefined;
@@ -1225,7 +1241,11 @@ export class GlayrRuntime {
   // ── Release ──────────────────────────────────────────────────────────────────────────────────────────
 
   /** Demo: a P2P buyer opens an order on the MOCK Bybit adapter. */
-  openP2POrder(fiatAmount: number, buyerRealName: string, payWindowS = 900): ActiveOrder {
+  openP2POrder(
+    fiatAmount: number,
+    buyerRealName: string,
+    payWindowS = this.prefs.payWindowS,
+  ): ActiveOrder {
     const now = this.d.now();
     const item = this.p2p.createSellOrder({
       fiatAmount,
@@ -1447,7 +1467,12 @@ export class GlayrRuntime {
   checkPayment(): ReleaseResult | undefined {
     const o = this.order;
     if (!o) return undefined;
-    let result = matchCredit(o, listCredits(this.d.db), dbLedger(this.d.db));
+    let result = matchCredit(
+      o,
+      listCredits(this.d.db),
+      dbLedger(this.d.db),
+      this.prefs.nameThreshold,
+    );
     // A reused proof of payment was already presented for this order. The matcher skips that old credit
     // (it predates the order), so "no credit" must not erase the reason; a real new payment still can.
     if (result.verdict === 'NO_CREDIT' && o.last?.verdict === 'REUSED_REF') result = o.last;
@@ -1936,7 +1961,7 @@ export class GlayrRuntime {
         ? now - this.pressStartedAt
         : 0;
     if (action === 'long_press_release') this.pressStartedAt = undefined;
-    const isHold = held >= HOLD_TO_CONFIRM_MS;
+    const isHold = held >= this.prefs.holdMs;
 
     switch (this.screen.screen) {
       case 'ALERT':

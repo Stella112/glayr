@@ -288,6 +288,7 @@ interface Policy {
   maxSessionMin: number;
   maxOpenOrders: number;
   bigOrderUsd: number;
+  eventAutoPause: boolean;
 }
 interface ReceiptRow {
   id: number;
@@ -390,12 +391,22 @@ function ControlCentre({ onChange }: { onChange: () => void }) {
                 onChange={(e) => setPolicy({ ...policy, bigOrderUsd: Number(e.target.value) })}
               />
             </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={policy.eventAutoPause}
+                onChange={(e) => setPolicy({ ...policy, eventAutoPause: e.target.checked })}
+              />
+              Pause entry orders around market-moving events (keeps stops; you re-arm)
+            </label>
             <button>Save policy</button>
           </form>
         ) : (
           <p className="muted">Loading…</p>
         )}
       </section>
+
+      <Preferences />
 
       <section className="step">
         <header>
@@ -485,6 +496,126 @@ function ControlCentre({ onChange }: { onChange: () => void }) {
           {msg.text}
         </p>
       )}
+    </>
+  );
+}
+
+interface Prefs {
+  nameThreshold: number;
+  payWindowMin: number;
+  holdSeconds: number;
+  voiceSos: boolean;
+  screeningPaused: boolean;
+}
+interface SettingsResponse {
+  prefs: Prefs;
+  chatAutomation: { connected: boolean; canReply: boolean; chatsScreened: number };
+}
+
+/** Payment verification, confirmations and voice, and the chats Glayr screens (Chat Automation). */
+function Preferences() {
+  const [s, setS] = useState<SettingsResponse | null>(null);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    api<SettingsResponse>('/api/settings')
+      .then(setS)
+      .catch(() => setS(null));
+  }, []);
+  if (!s) return null;
+  const p = s.prefs;
+  const set = (patch: Partial<Prefs>) => setS({ ...s, prefs: { ...p, ...patch } });
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!(await confirmWithBiometrics('Confirm changing Glayr settings'))) {
+      setMsg({ ok: false, text: 'Not confirmed.' });
+      return;
+    }
+    try {
+      await api('/api/settings', p);
+      setMsg({ ok: true, text: 'Settings saved and applied.' });
+    } catch (err) {
+      setMsg({ ok: false, text: (err as Error).message });
+    }
+  };
+  const c = s.chatAutomation;
+  return (
+    <>
+      <section className="step">
+        <header>
+          <h2>Your chats (Chat Automation)</h2>
+        </header>
+        <p>
+          {c.connected
+            ? `Connected · ${c.chatsScreened} chat(s) screened · ${c.canReply ? 'can send replies you approve on the glasses' : 'read only'}`
+            : 'Not connected.'}
+        </p>
+        <p className="muted">
+          Choose which chats Glayr may screen in Telegram: Settings → Telegram Business → Chatbots →
+          add this bot. Telegram requires Premium for this. Glayr cannot move your Stars or gifts.
+        </p>
+      </section>
+
+      <section className="step">
+        <header>
+          <h2>Payment verification and confirmations</h2>
+        </header>
+        <form className="stack" onSubmit={save}>
+          <label>
+            Payer name must match the buyer at least ({p.nameThreshold.toFixed(2)})
+            <input
+              type="range"
+              min={0.8}
+              max={0.95}
+              step={0.01}
+              value={p.nameThreshold}
+              onChange={(e) => set({ nameThreshold: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Time a P2P buyer has to pay (minutes)
+            <input
+              type="number"
+              min={5}
+              max={120}
+              value={p.payWindowMin}
+              onChange={(e) => set({ payWindowMin: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Confirming hold on the glasses (seconds)
+            <input
+              type="number"
+              min={1}
+              max={3}
+              step={0.5}
+              value={p.holdSeconds}
+              onChange={(e) => set({ holdSeconds: Number(e.target.value) })}
+            />
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={p.voiceSos}
+              onChange={(e) => set({ voiceSos: e.target.checked })}
+            />
+            Listen for my spoken SOS word (my own voice only)
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={p.screeningPaused}
+              onChange={(e) => set({ screeningPaused: e.target.checked })}
+            />
+            Pause screening my chats
+          </label>
+          <button>Save settings</button>
+        </form>
+        {msg && (
+          <p className={msg.ok ? 'ok' : 'err'} role="status">
+            {msg.text}
+          </p>
+        )}
+      </section>
     </>
   );
 }
