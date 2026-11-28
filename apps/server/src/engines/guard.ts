@@ -49,7 +49,8 @@ export interface GuardInput {
   forwardedPrivateDm: boolean; // true when the user forwarded a private DM to the bot
 }
 export interface GuardContext {
-  blocklistDomains: ReadonlySet<string>; // lowercase hostnames (Glayr Watch feeds later; tests pass their own)
+  /** Lowercase hostnames: a Set in tests, the SQLite-backed Watch blocklist in the server. */
+  blocklistDomains: DomainSet;
   verifiedOfficialUsernames: ReadonlySet<string>; // starts EMPTY in prod; only Maris-verified entries
 }
 export interface GuardResult {
@@ -282,8 +283,13 @@ export function extractDomains(text: string): string[] {
   return [...out];
 }
 
+/** Anything that can answer "is this hostname listed?" (a Set, or a database lookup). */
+export interface DomainSet {
+  has(domain: string): boolean;
+}
+
 /** True when `host` or any parent domain (down to two labels) is in the blocklist. */
-export function isBlocklistedHost(host: string, blocklist: ReadonlySet<string>): boolean {
+export function isBlocklistedHost(host: string, blocklist: DomainSet): boolean {
   const labels = host.toLowerCase().replace(/\.$/, '').split('.');
   for (let i = 0; i + 2 <= labels.length; i++) {
     if (blocklist.has(labels.slice(i).join('.'))) return true;
