@@ -142,6 +142,35 @@ export class OkxDemoAdapter {
     return json.data ?? [];
   }
 
+  /**
+   * Official OKX announcements (public). VERIFIED: python-okx consts ANNOUNCEMENTS + get_announcements(annType,
+   * page); live response in fixtures/okx/announcements-and-status.json: data[0].details[] {annType, title, url, pTime}.
+   */
+  async announcements(): Promise<
+    Array<{ annType: string; title: string; url: string; pTime: number }>
+  > {
+    const [page] = await this.publicGet<{
+      details?: Array<{ annType?: string; title?: string; url?: string; pTime?: string }>;
+    }>('/api/v5/support/announcements');
+    return (page?.details ?? [])
+      .filter((d) => d.title && d.url && /^https:\/\/www\.okx\.com\//.test(d.url))
+      .map((d) => ({
+        annType: d.annType ?? '',
+        title: d.title!,
+        url: d.url!,
+        pTime: Number(d.pTime) || 0,
+      }));
+  }
+
+  /**
+   * Ongoing / scheduled OKX system maintenance (public). VERIFIED path: python-okx consts STATUS + Status.status().
+   * Live response was an empty list (no maintenance), so row fields are read defensively (title only).
+   */
+  async systemStatus(): Promise<Array<{ title: string }>> {
+    const rows = await this.publicGet<{ title?: string }>('/api/v5/system/status');
+    return rows.filter((r) => r.title).map((r) => ({ title: r.title! }));
+  }
+
   // ── Dead-man's switch (implements the server's DeadMansSwitchExchange) ──────────────────────────────────
 
   /** Swap the key live (Mini App add / revoke). The next request signs with the new key. */

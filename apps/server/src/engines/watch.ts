@@ -128,3 +128,58 @@ export function watchPostText(r: WatchReport, g: { high: number; topCodes: strin
     .filter(Boolean)
     .join('\n');
 }
+
+// ── Official exchange announcements (OKX public API) ─────────────────────────────────────────────────
+
+export interface Announcement {
+  annType: string;
+  title: string;
+  url: string;
+  pTime: number;
+}
+
+/** Titles that matter for money safety: security, scams, maintenance, deposit/withdrawal changes, delistings. */
+const SECURITY_RELEVANT =
+  /\b(security|phishing|scam|fraud|impersonat|fake|maintenance|upgrade|suspen|halt|resum|deposit|withdraw|delist|migration|migrate|swap|rebrand|hack|exploit|outage|disruption)/i;
+
+export function isSecurityRelevant(a: Announcement): boolean {
+  return SECURITY_RELEVANT.test(a.title) || /delist|security|maintenance/i.test(a.annType);
+}
+
+/**
+ * Stores announcements; returns only security-relevant ones not seen before. The first run is a baseline
+ * (stores everything, reports nothing) so a restart never floods the user.
+ */
+export function ingestAnnouncements(
+  db: DB,
+  source: string,
+  items: readonly Announcement[],
+  now: number,
+): { baseline: boolean; fresh: Announcement[] } {
+  db.exec(`CREATE TABLE IF NOT EXISTS watch_announcements (
+  url TEXT PRIMARY KEY,
+  source TEXT NOT NULL,
+  title TEXT NOT NULL,
+  ann_type TEXT NOT NULL,
+  published_at INTEGER NOT NULL,
+  seen_at INTEGER NOT NULL
+) WITHOUT ROWID;`);
+  const baseline = !db
+    .prepare('SELECT 1 FROM watch_announcements WHERE source = ? LIMIT 1')
+    .get(source);
+  const ins = db.prepare(
+    'INSERT OR IGNORE INTO watch_announcements (url, source, title, ann_type, published_at, seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+  );
+  const fresh: Announcement[] = [];
+  db.transaction(() => {
+    for (const a of items) {
+      if (
+        ins.run(a.url, source, a.title, a.annType, a.pTime, now).changes > 0 &&
+        isSecurityRelevant(a)
+      ) {
+        fresh.push(a);
+      }
+    }
+  })();
+  return { baseline, fresh: baseline ? [] : fresh };
+}

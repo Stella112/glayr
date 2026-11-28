@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { openDb, saveVerdict, type DB } from '../src/db.ts';
 import { detectScam } from '../src/engines/guard.ts';
@@ -7,6 +8,8 @@ import {
   lastWatchRun,
   sqliteDomainSet,
   watchPostText,
+  ingestAnnouncements,
+  isSecurityRelevant,
 } from '../src/engines/watch.ts';
 
 let db: DB;
@@ -91,5 +94,47 @@ describe('channel post', () => {
     expect(text).toContain('fresh-scam[.]com');
     expect(text).not.toContain('fresh-scam.com');
     expect(text).toContain('flagged 2 high-risk');
+  });
+});
+
+describe('official announcements (OKX, real sample)', () => {
+  const real = (
+    JSON.parse(
+      readFileSync(
+        new URL('../../../fixtures/okx/announcements-and-status.json', import.meta.url),
+        'utf8',
+      ),
+    ) as Record<
+      string,
+      {
+        data: Array<{
+          details: Array<{ annType: string; title: string; url: string; pTime: string }>;
+        }>;
+      }
+    >
+  )['/api/v5/support/announcements']!.data[0]!.details.map((d) => ({
+    ...d,
+    pTime: Number(d.pTime),
+  }));
+
+  it('flags delistings and migrations, not promotions', () => {
+    const relevant = real.filter(isSecurityRelevant).map((a) => a.title);
+    expect(relevant).toContain('OKX to support VELODROME crypto migration');
+    expect(relevant.some((t) => /delist/i.test(t))).toBe(true);
+    expect(relevant).not.toContain('2026 Year-End Gift Announcement');
+  });
+
+  it('first run is a baseline; later only new relevant ones', () => {
+    expect(ingestAnnouncements(db, 'okx', real, 1)).toEqual({ baseline: true, fresh: [] });
+    const fresh = {
+      annType: 'announcements-latest-announcements',
+      title: 'Security alert: fake OKX support accounts on Telegram',
+      url: 'https://www.okx.com/help/test-security-alert',
+      pTime: 2,
+    };
+    const promo = { ...fresh, title: 'Win a trip with OKX', url: 'https://www.okx.com/help/promo' };
+    const r = ingestAnnouncements(db, 'okx', [...real, fresh, promo], 3);
+    expect(r).toEqual({ baseline: false, fresh: [fresh] });
+    expect(ingestAnnouncements(db, 'okx', [fresh], 4).fresh).toEqual([]);
   });
 });

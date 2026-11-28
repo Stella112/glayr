@@ -1320,6 +1320,20 @@ export class GlayrRuntime {
    * After a Watch run: audit it; when the lists grew (and this is not the first, baseline run), show one line on
    * the glasses and send the owner the update text (the same text goes to the Watch channel from main.ts).
    */
+  /** Official exchange announcements / maintenance that matter for money safety (Watch). */
+  watchNews(source: string, items: ReadonlyArray<{ title: string; url?: string }>): void {
+    if (items.length === 0) return;
+    audit(this.d.db, 'watch', 'NEWS', { source, count: items.length }, this.d.now());
+    this.alertKind = 'watch';
+    this.show({ screen: 'ALERT', lines: copy.watchNews(source, items[0]!.title), mock: false });
+    this.notifyOwner(
+      [
+        `🛰 Glayr Watch · ${source} official notice${items.length > 1 ? `s (${items.length})` : ''}`,
+        ...items.map((i) => (i.url ? `• ${i.title}\n  ${i.url}` : `• ${i.title}`)),
+      ].join('\n'),
+    );
+  }
+
   watchUpdate(r: WatchReport, postText: string): boolean {
     audit(
       this.d.db,

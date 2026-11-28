@@ -54,6 +54,11 @@ const screens: Record<string, readonly string[]> = {
   guardWithTruth: copy.guardWithTruth('Telegram Wallet', 'Glayr found no pending withdrawal', true),
   truthUnknown: copy.truthUnknown(),
   markedScam: copy.markedScam(),
+  watchNews: copy.watchNews(
+    'OKX',
+    'OKX to delist DORA, ICX, STORJ, ZEUS and ELF spot trading pairs and more pairs after that',
+  ),
+  watchNewsLongWord: copy.watchNews('OKX', 'Supercalifragilisticexpialidociousannouncementtitle'),
   orderConfirmLong: copy.orderConfirm(
     'sell',
     '123456.12345678',
@@ -174,6 +179,19 @@ describe('watchAlert', () => {
       'WATCH · new scam sites',
       '1,234 added to the lists',
       'e.g. bad[.]com',
+      'Double tap: back',
+    ]);
+  });
+});
+
+describe('watchNews', () => {
+  it('wraps a title over two lines on word boundaries', () => {
+    expect(
+      copy.watchNews('OKX', 'OKX to delist DORA, ICX, STORJ, ZEUS and ELF spot trading pairs'),
+    ).toEqual([
+      'WATCH · OKX notice',
+      'OKX to delist DORA, ICX, STORJ,',
+      'ZEUS and ELF spot trading pairs',
       'Double tap: back',
     ]);
   });

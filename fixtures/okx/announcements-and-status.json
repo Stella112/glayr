@@ -1,0 +1,55 @@
+{
+  "fetchedAt": "2026-11-28T18:40:36.464Z",
+  "/api/v5/support/announcements": {
+    "status": 200,
+    "code": "0",
+    "msg": "",
+    "data": [
+      {
+        "details": [
+          {
+            "annType": "announcements-new-listings",
+            "title": "OKX to support VELODROME crypto migration",
+            "url": "https://www.okx.com/en-us/help/okx-to-support-velodrome-crypto-migration",
+            "pTime": "1792751410619",
+            "businessPTime": "1792749600000"
+          },
+          {
+            "annType": "trading-updates-us-aus",
+            "title": "2026 Year-End Gift Announcement",
+            "url": "https://www.okx.com/en-us/help/2026",
+            "pTime": "1790942784190",
+            "businessPTime": "1790946000000"
+          },
+          {
+            "annType": "announcements-api",
+            "title": "OKX WebSocket Port 8443 Discontinuation Announcement",
+            "url": "https://www.okx.com/en-us/help/okx-websocket-port-8443-discontinuation-announcement",
+            "pTime": "1790758418444",
+            "businessPTime": "1790758800000"
+          },
+          {
+            "annType": "announcements-delistings",
+            "title": "OKX to delist DORA, ICX, STORJ, ZEUS and ELF spot trading pairs",
+            "url": "https://www.okx.com/en-us/help/okx-to-delist-dora-icx-storj-zeus-and-elf-spot-trading-pairs",
+            "pTime": "1790157613684",
+            "businessPTime": "1790157600000"
+          },
+          {
+            "annType": "announcements-delistings",
+            "title": "OKX to delist selected USD spot trading pair",
+            "url": "https://www.okx.com/en-us/help/okx-to-delist-aeon-usd-spot-trading-pair",
+            "pTime": "1790146816439",
+            "businessPTime": "1790143200000"
+          }
+        ],
+        "totalPage": "7"
+      }
+    ]
+  },
+  "/api/v5/system/status": {
+    "status": 429,
+    "code": "50011",
+    "msg": "Too Many Requests"
+  }
+}

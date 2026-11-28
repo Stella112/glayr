@@ -30,6 +30,7 @@ import {
   ingestLists,
   lastWatchRun,
   sqliteDomainSet,
+  ingestAnnouncements,
   watchPostText,
 } from './engines/watch.ts';
 import type { WebSocket } from 'ws';
@@ -268,6 +269,38 @@ const lastRun = lastWatchRun(db);
 if (!lastRun || Date.now() - lastRun.ts > DAY_MS - 3600_000) void runWatch();
 const watchTimer = setInterval(() => void runWatch(), DAY_MS);
 
+// Watch: official OKX announcements and maintenance (public API), every 30 min; first run is a baseline.
+let maintenanceSeen = new Set<string>();
+async function runAnnouncements(): Promise<string> {
+  try {
+    const now = Date.now();
+    const { baseline, fresh } = ingestAnnouncements(db, 'okx', await okx.announcements(), now);
+    const maintenance = (await okx.systemStatus()).filter((m) => !maintenanceSeen.has(m.title));
+    maintenanceSeen = new Set([...maintenanceSeen, ...maintenance.map((m) => m.title)]);
+    const items = [
+      ...maintenance.map((m) => ({ title: `Maintenance: ${m.title}` })),
+      ...fresh.map((a) => ({ title: a.title, url: a.url })),
+    ];
+    runtime.watchNews('OKX', items);
+    if (items.length && watchChannel) {
+      await bot.api.sendMessage(
+        watchChannel,
+        [
+          '🛰 Glayr Watch · OKX official notices',
+          ...items.map((i) => ('url' in i ? `• ${i.title}\n  ${i.url}` : `• ${i.title}`)),
+          'Source: OKX public announcements and system status API.',
+        ].join('\n'),
+      );
+    }
+    return `OKX notices: ${items.length} new${baseline ? ' (baseline)' : ''}.`;
+  } catch (e) {
+    console.error('[glayr] announcements failed:', (e as Error).message);
+    return `Announcements failed: ${(e as Error).message}`;
+  }
+}
+void runAnnouncements();
+const announceTimer = setInterval(() => void runAnnouncements(), 30 * 60_000);
+
 // Glayr Meet (P1-5): while a meet is open, read each new BSC testnet block (no eth_getLogs there).
 const meetTo = env.MEET_RECEIVE_ADDRESS || undefined;
 const meetReader =
@@ -335,6 +368,7 @@ async function shutdown(sig: string): Promise<void> {
   );
   clearInterval(ticker);
   clearInterval(watchTimer);
+  clearInterval(announceTimer);
   clearInterval(meetTimer);
   await bot.stop().catch(() => undefined);
   await app.close().catch(() => undefined);

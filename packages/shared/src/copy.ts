@@ -213,6 +213,24 @@ export const copy = {
   ],
 
   /** Glayr Watch (P1-2): new phishing sites on the public lists. The example is defanged ("[.]"). */
+  /** Glayr Watch: an official exchange announcement that matters for money safety. */
+  watchNews: (source: string, title: string): Lines => {
+    // Fill line 1 with whole words up to 32 chars; the rest goes on line 2 (clipped).
+    let first = '';
+    let rest = '';
+    for (const w of title.split(' ').filter(Boolean)) {
+      if (!rest && lineLength(first ? `${first} ${w}` : w) <= MAX_CHARS)
+        first = first ? `${first} ${w}` : w;
+      else rest = rest ? `${rest} ${w}` : w;
+    }
+    return [
+      clip(`WATCH · ${source} notice`, MAX_CHARS),
+      clip(first || title, MAX_CHARS),
+      ...(rest ? [clip(rest, MAX_CHARS)] : []),
+      'Double tap: back',
+    ];
+  },
+
   watchAlert: (added: number, example?: string): Lines => [
     'WATCH · new scam sites',
     clip(`${added.toLocaleString('en-US')} added to the lists`, MAX_CHARS),
