@@ -1,0 +1,149 @@
+:root {
+  --bg: #ffffff;
+  --card: #f4f5f7;
+  --text: #15171a;
+  --muted: #5f6670;
+  --accent: #0a7a4b;
+  --accent-text: #ffffff;
+  --border: #d9dde2;
+  --ok: #0a7a4b;
+  --err: #b42318;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0f1113;
+    --card: #1a1d21;
+    --text: #eef0f2;
+    --muted: #a0a7b0;
+    --accent: #3ccf8e;
+    --accent-text: #08130d;
+    --border: #2c3137;
+    --ok: #3ccf8e;
+    --err: #ff8a7a;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    16px/1.45 system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+main {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 20px 16px 32px;
+}
+h1 {
+  font-size: 24px;
+  margin: 0 0 4px;
+}
+.lead {
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+.step {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.step header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.step h2 {
+  font-size: 17px;
+  margin: 0;
+  flex: 1;
+}
+.badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+  border: 2px solid var(--border);
+}
+.step.done .badge {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+.state {
+  font-size: 13px;
+  color: var(--ok);
+  font-weight: 600;
+}
+.step p {
+  margin: 8px 0;
+}
+form {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+form.stack {
+  flex-direction: column;
+}
+input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+}
+button {
+  font: inherit;
+  font-weight: 600;
+  padding: 11px 16px;
+  border-radius: 10px;
+  border: 0;
+  background: var(--accent);
+  color: var(--accent-text);
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.secondary {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--border);
+}
+.ok {
+  color: var(--ok);
+}
+.err {
+  color: var(--err);
+}
+.muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+code {
+  font-family: ui-monospace, Consolas, monospace;
+  background: var(--bg);
+  padding: 1px 5px;
+  border-radius: 6px;
+}
+footer {
+  margin-top: 18px;
+  font-size: 15px;
+}
