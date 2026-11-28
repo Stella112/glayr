@@ -25,6 +25,7 @@ export interface AppOptions {
   dev: boolean;
   devActions?: {
     placeDemoOrders?: () => Promise<string>;
+    runWatch?: () => Promise<string>;
   };
   now?: () => number;
   /** P1-4: public receipt check. */
@@ -181,6 +182,9 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
     app.post('/dev/trade/disarm', async () => ({ result: await o.runtime.disarm() }));
     app.post('/dev/okx/demo-orders', async () => ({
       result: (await o.devActions?.placeDemoOrders?.()) ?? 'not available',
+    }));
+    app.post('/dev/watch/run', async () => ({
+      result: (await o.devActions?.runWatch?.()) ?? 'not available',
     }));
     app.post('/dev/p2p/order', async (req) => {
       const b = JSON.parse((req.body as Buffer).toString('utf8') || '{}') as {

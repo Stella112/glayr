@@ -39,6 +39,7 @@ import { matchCredit, type ReleaseResult } from './engines/release.ts';
 import { TradeEngine, type TradeEvent, type WearSignalSource } from './engines/trade.ts';
 import { parseChargeSuccess } from './paystackWebhook.ts';
 import type { ReceiptStore } from './receipts.ts';
+import type { WatchReport } from './engines/watch.ts';
 import {
   checkClaims,
   type TruthReport,
@@ -143,6 +144,8 @@ export class GlayrRuntime {
   private pendingRefs: string[] = [];
   private lastPollAt = 0;
   private refusedShownUntil = 0;
+  /** What the ALERT screen is showing: a Guard/Truth card (tap = mark scam) or Watch news (tap = back). */
+  private alertKind: 'guard' | 'watch' = 'guard';
   private readonly d: RuntimeDeps;
   private readonly p2p: BybitP2PMockAdapter;
 
@@ -500,6 +503,7 @@ export class GlayrRuntime {
         now,
       );
     }
+    this.alertKind = 'guard';
     this.lastAlert = {
       evidenceId,
       guard,
@@ -832,6 +836,27 @@ export class GlayrRuntime {
     return { ok: true, message: 'Released (MOCK order/finish).' };
   }
 
+  // ── Watch (P1-2) ─────────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * After a Watch run: audit it; when the lists grew (and this is not the first, baseline run), show one line on
+   * the glasses and send the owner the update text (the same text goes to the Watch channel from main.ts).
+   */
+  watchUpdate(r: WatchReport, postText: string): boolean {
+    audit(
+      this.d.db,
+      'watch',
+      'RUN',
+      { baseline: r.baseline, total: r.total, added: r.added, removed: r.removed },
+      this.d.now(),
+    );
+    if (r.baseline || r.added === 0) return false;
+    this.alertKind = 'watch';
+    this.show({ screen: 'ALERT', lines: copy.watchAlert(r.added, r.examples[0]), mock: false });
+    this.notifyOwner(postText);
+    return true;
+  }
+
   // ── SOS ──────────────────────────────────────────────────────────────────────────────────────────────
 
   async sos(): Promise<boolean> {
@@ -889,6 +914,10 @@ export class GlayrRuntime {
 
     switch (this.screen.screen) {
       case 'ALERT':
+        if (this.alertKind === 'watch') {
+          if (action === 'tap' || action === 'double_tap') this.show(this.homeScreen());
+          break;
+        }
         if (action === 'tap' && this.lastAlert) {
           audit(
             this.d.db,

@@ -5,6 +5,7 @@ import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.t
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
 import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS } from '../src/runtime.ts';
 import { ReceiptStore } from '../src/receipts.ts';
+import type { WatchReport } from '../src/engines/watch.ts';
 
 class FakeExchange implements DeadMansSwitchExchange {
   readonly label = 'OKX demo';
@@ -470,6 +471,49 @@ describe('signed receipts on Telegram messages (P1-4)', () => {
       valid: true,
       kind: 'release_verdict',
       payload: { verdict: 'NO_CREDIT', mock: true },
+    });
+  });
+});
+
+describe('Watch on the glasses (P1-2)', () => {
+  const report = (o: Partial<WatchReport>): WatchReport => ({
+    ts: clock,
+    baseline: false,
+    total: 10,
+    added: 3,
+    removed: 0,
+    examples: ['fresh-scam.com'],
+    bySource: { scamsniffer: 3, metamask: 0 },
+    ...o,
+  });
+
+  it('a baseline run or a run with nothing new shows nothing', () => {
+    pairedSession();
+    const before = glasses.length;
+    expect(rt.watchUpdate(report({ baseline: true }), 'x')).toBe(false);
+    expect(rt.watchUpdate(report({ added: 0 }), 'x')).toBe(false);
+    expect(glasses.length).toBe(before);
+  });
+
+  it('new sites → one Watch card; tap goes home and never marks an old Guard message', async () => {
+    const id = pairedSession();
+    await rt.handleForward(OWNER, {
+      text: 'Hello, this is Bybit Support. Your withdrawal is pending, reply now.',
+      chatId: '1',
+      messageId: '9',
+    });
+    expect(rt.watchUpdate(report({}), 'post text')).toBe(true);
+    expect(lastScreen()!.lines).toEqual([
+      'WATCH · new scam sites',
+      '3 added to the lists',
+      'e.g. fresh-scam[.]com',
+      'Double tap: back',
+    ]);
+    expect(sent.at(-1)).toEqual({ to: OWNER, text: 'post text' });
+    await rt.input(id, 'tap');
+    expect(lastScreen()!.screen).toBe('HOME');
+    expect(db.prepare("SELECT COUNT(*) n FROM audit WHERE action = 'MARKED_SCAM'").get()).toEqual({
+      n: 0,
     });
   });
 });

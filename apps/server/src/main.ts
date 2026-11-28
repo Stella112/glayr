@@ -10,7 +10,19 @@ import {
   parseDotEnv,
   parseHexKey32,
 } from '@glayr/shared';
-import { OkxDemoAdapter, PaystackTestAdapter } from '@glayr/adapters';
+import {
+  OkxDemoAdapter,
+  PaystackTestAdapter,
+  fetchMetaMask,
+  fetchScamSniffer,
+} from '@glayr/adapters';
+import {
+  guardStats,
+  ingestLists,
+  lastWatchRun,
+  sqliteDomainSet,
+  watchPostText,
+} from './engines/watch.ts';
 import type { WebSocket } from 'ws';
 import { buildApp, makeGlassesSender } from './app.ts';
 import { createBot } from './bot.ts';
@@ -75,8 +87,8 @@ const runtime = new GlayrRuntime({
     ? { payments: new PaystackTestAdapter(env.PAYSTACK_TEST_SECRET_KEY) }
     : {}),
   ...(env.GLAYR_DEMO_PAYER_EMAIL ? { demoPayerEmail: env.GLAYR_DEMO_PAYER_EMAIL } : {}),
-  // Watch feeds (P1-2) fill the blocklist later; the official allowlist starts empty (CLAUDE.md §1.1).
-  guardCtx: { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() },
+  // Links are checked against the Watch tables (P1-2); the official allowlist starts empty (CLAUDE.md §1.1).
+  guardCtx: { blocklistDomains: sqliteDomainSet(db), verifiedOfficialUsernames: new Set() },
   receipts,
   publicBaseUrl,
 });
@@ -106,7 +118,7 @@ const app = await buildApp({
   ...(env.PAYSTACK_TEST_SECRET_KEY ? { paystackSecretKey: env.PAYSTACK_TEST_SECRET_KEY } : {}),
   ...(env.PAYSTACK_WEBHOOK_SECRET ? { paystackSigningSecret: env.PAYSTACK_WEBHOOK_SECRET } : {}),
   dev,
-  devActions: { placeDemoOrders },
+  devActions: { placeDemoOrders, runWatch: () => runWatch() },
   receipts,
   miniAppDir: resolve(import.meta.dirname, '../../miniapp/dist'),
   miniApp: {
@@ -138,6 +150,33 @@ const ticker = setInterval(() => {
   runtime.tick().catch((e: unknown) => console.error('[glayr] tick failed:', (e as Error).message));
 }, 1000);
 
+// Glayr Watch (P1-2): refresh both public lists daily; post news to the Watch channel when they grow.
+const watchChannel = env.TELEGRAM_WATCH_CHANNEL_ID || undefined;
+let watchRunning = false;
+async function runWatch(): Promise<string> {
+  if (watchRunning) return 'Watch already running.';
+  watchRunning = true;
+  try {
+    const [scamsniffer, metamask] = await Promise.all([fetchScamSniffer(), fetchMetaMask()]);
+    const r = ingestLists(db, { scamsniffer, metamask }, Date.now());
+    const post = watchPostText(r, guardStats(db, Date.now()));
+    const shown = runtime.watchUpdate(r, post);
+    if (shown && watchChannel) await bot.api.sendMessage(watchChannel, post);
+    const msg = `Watch: ${r.total} sites, ${r.added} new${r.baseline ? ' (baseline)' : ''}${shown && watchChannel ? ', posted to channel' : ''}.`;
+    console.log(`[glayr] ${msg}`);
+    return msg;
+  } catch (e) {
+    console.error('[glayr] watch failed:', (e as Error).message);
+    return `Watch failed: ${(e as Error).message}`;
+  } finally {
+    watchRunning = false;
+  }
+}
+const DAY_MS = 24 * 3600_000;
+const lastRun = lastWatchRun(db);
+if (!lastRun || Date.now() - lastRun.ts > DAY_MS - 3600_000) void runWatch();
+const watchTimer = setInterval(() => void runWatch(), DAY_MS);
+
 bot.start({ drop_pending_updates: false }).catch((e: unknown) => {
   console.error('[glayr] bot stopped:', (e as Error).message);
 });
@@ -149,6 +188,7 @@ async function shutdown(sig: string): Promise<void> {
     `[glayr] ${sig}: stopping. Exchange timer left as-is (it fires on its own if armed).`,
   );
   clearInterval(ticker);
+  clearInterval(watchTimer);
   await bot.stop().catch(() => undefined);
   await app.close().catch(() => undefined);
   db.close();

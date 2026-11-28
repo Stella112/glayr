@@ -45,6 +45,8 @@ const screens: Record<string, readonly string[]> = {
   guardWithTruth: copy.guardWithTruth('Telegram Wallet', 'Glayr found no pending withdrawal', true),
   truthUnknown: copy.truthUnknown(),
   markedScam: copy.markedScam(),
+  watchAlert: copy.watchAlert(1_234_567, 'very-long-phishing-subdomain.example-scam-site.com'),
+  watchAlertNoExample: copy.watchAlert(12),
   releaseCardMismatch: copy.releaseCard(99_999_999_99, 3599, copy.releaseNameMismatch()),
   releaseCardPaidMock: copy.releaseCard(25_000_000, 252, copy.releasePaid(true)),
   releaseCardWaiting: copy.releaseCard(25_000_000, 900, copy.releaseWaiting()),
@@ -145,6 +147,17 @@ describe('Release order card (Bybit P2P is MOCK)', () => {
       'PAID · WRONG NAME',
       "Third-party · don't release",
       'MOCK',
+    ]);
+  });
+});
+
+describe('watchAlert', () => {
+  it('defangs the example and keeps the count', () => {
+    expect(copy.watchAlert(1234, 'bad.com')).toEqual([
+      'WATCH · new scam sites',
+      '1,234 added to the lists',
+      'e.g. bad[.]com',
+      'Double tap: back',
     ]);
   });
 });

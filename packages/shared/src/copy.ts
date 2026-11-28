@@ -140,6 +140,14 @@ export const copy = {
 
   markedScam: (): Lines => ['MARKED AS SCAM', 'Block them in Telegram', 'Evidence saved'],
 
+  /** Glayr Watch (P1-2): new phishing sites on the public lists. The example is defanged ("[.]"). */
+  watchAlert: (added: number, example?: string): Lines => [
+    'WATCH · new scam sites',
+    clip(`${added.toLocaleString('en-US')} added to the lists`, MAX_CHARS),
+    example ? clip(`e.g. ${example.replace(/\./g, '[.]')}`, MAX_CHARS) : 'Links to them: HIGH risk',
+    'Double tap: back',
+  ],
+
   /**
    * Release order card: order line first, then the payment state. While orders come from the Bybit P2P
    * mock (`mock`), the card always ends with the MOCK tag (CLAUDE.md §1.5).
