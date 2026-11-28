@@ -10,6 +10,10 @@
   },
   "dependencies": {
     "@glayr/shared": "workspace:*",
-    "viem": "^2.58.8"
+    "viem": "^2.58.8",
+    "ws": "^8.23.1"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
   }
 }

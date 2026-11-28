@@ -21,7 +21,36 @@ export type GlassesToServer =
 
 export type ServerToGlasses =
   | { type: 'session'; sessionId: string; paired: boolean }
-  | { type: 'screen'; screen: ScreenName; lines: readonly string[]; mock: boolean };
+  | { type: 'screen'; screen: ScreenName; lines: readonly string[]; mock: boolean }
+  /** Turn the glasses microphone on/off (P1-4 spoken SOS word). Audio then flows as binary frames. */
+  | { type: 'mic'; on: boolean };
+
+/** SDK AudioSpeakerRole ("self" | "other" | "unknown"); the simulator always reports "unknown". */
+export type SpeakerRole = 'self' | 'other' | 'unknown';
+
+const AUDIO_MAGIC = 0x47; // 'G'
+const ROLE_BYTE: Record<SpeakerRole, number> = { unknown: 0, self: 1, other: 2 };
+const BYTE_ROLE: readonly SpeakerRole[] = ['unknown', 'self', 'other'];
+/** Largest PCM frame accepted (the simulator sends 3200-byte, 100 ms frames of 16 kHz s16le mono). */
+export const MAX_AUDIO_FRAME_BYTES = 32_000;
+
+/** Binary WebSocket frame: [0x47, speaker role, …16 kHz s16le mono PCM]. */
+export function encodeAudioFrame(role: SpeakerRole, pcm: Uint8Array): Uint8Array {
+  const out = new Uint8Array(pcm.length + 2);
+  out[0] = AUDIO_MAGIC;
+  out[1] = ROLE_BYTE[role];
+  out.set(pcm, 2);
+  return out;
+}
+
+export function decodeAudioFrame(buf: Uint8Array): { role: SpeakerRole; pcm: Uint8Array } | null {
+  if (buf.length < 4 || buf.length > MAX_AUDIO_FRAME_BYTES + 2 || buf[0] !== AUDIO_MAGIC)
+    return null;
+  const role = BYTE_ROLE[buf[1] ?? 255];
+  const pcm = buf.subarray(2);
+  if (!role || pcm.length % 2 !== 0) return null; // s16le: whole samples only
+  return { role, pcm };
+}
 
 export const PRESENCE_INTERVAL_MS = 5_000;
 
