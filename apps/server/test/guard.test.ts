@@ -289,3 +289,27 @@ describe('new account claims are recognised', () => {
     expect(detectScam({ text, forwardedPrivateDm: true }, ctx).accountClaims).toContain(claim);
   });
 });
+
+describe('account indicators', () => {
+  const ctx: GuardContext = { blocklistDomains: new Set(), verifiedOfficialUsernames: new Set() };
+  const text = 'Hello, I am Binance support. Please confirm your account.';
+  it('staff claim from a bot account or an account without a username adds a reason', () => {
+    expect(
+      detectScam(
+        { text, forwardedPrivateDm: false, sender: { displayName: 'Support', isBot: true } },
+        ctx,
+      ).reasons,
+    ).toContain('Sender is a bot account, not a person');
+    expect(
+      detectScam({ text, forwardedPrivateDm: false, sender: { displayName: 'Support' } }, ctx)
+        .reasons,
+    ).toContain('Sender has no username');
+  });
+  it('no staff claim → no account indicator', () => {
+    const r = detectScam(
+      { text: 'lunch at 1?', forwardedPrivateDm: false, sender: { displayName: 'A' } },
+      ctx,
+    );
+    expect(r.codes).not.toContain('ACCOUNT_INDICATOR');
+  });
+});

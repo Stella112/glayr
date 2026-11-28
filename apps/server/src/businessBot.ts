@@ -39,6 +39,7 @@ function senderOf(m: Message) {
     ...(u.username ? { username: u.username } : {}),
     displayName: [u.first_name, u.last_name].filter(Boolean).join(' '),
     userId: u.id,
+    isBot: u.is_bot,
   };
 }
 

@@ -197,6 +197,25 @@ export function registerShield(
           .text('Ignore', shieldCallback('ignore', ctx.chat.id, from.id)),
       },
     );
+    // Private warning to the targeted member (the person replied to or text-mentioned), where Telegram allows it:
+    // only users who started the bot can be messaged, so a refusal is expected and ignored.
+    const targets = new Map<number, true>();
+    const replyTo = ctx.message.reply_to_message?.from;
+    if (replyTo && !replyTo.is_bot && replyTo.id !== from.id) targets.set(replyTo.id, true);
+    for (const e of ctx.message.entities ?? []) {
+      if (e.type === 'text_mention' && !e.user.is_bot && e.user.id !== from.id)
+        targets.set(e.user.id, true);
+    }
+    const title = 'title' in ctx.chat ? ctx.chat.title : 'a group';
+    for (const id of targets.keys()) {
+      await bot.api
+        .sendMessage(
+          id,
+          `🛡 Glayr Shield: a message aimed at you in ${title} looks like a scam (${r.risk}). Do not send funds, codes or recovery phrases. Real admins never DM first.`,
+        )
+        .then(() => audit(d.db, 'shield', 'TARGET_WARNED', { chat: ctx.chat.id }, d.now()))
+        .catch(() => undefined);
+    }
   });
 
   bot.callbackQuery(/^sh:/, async (ctx) => {

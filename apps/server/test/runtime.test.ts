@@ -1106,3 +1106,19 @@ describe('Chat Automation (business bot) flow', () => {
     expect(rt.requestSafeReply()).toMatch(/no message|There is no/i);
   });
 });
+
+describe('SOS carries transaction details', () => {
+  it('names the open P2P order and the armed trading session', async () => {
+    const id = pairedSession();
+    setTrustedContact(db, OWNER, CONTACT);
+    rt.sim.wearing = true;
+    await rt.presence(id, null, 'none');
+    await rt.arm();
+    const o = rt.openP2POrder(250_000, 'Ada Okafor');
+    await rt.sos();
+    const sos = sent.find((s) => s.to === CONTACT && /SOS/.test(s.text))!.text;
+    expect(sos).toContain(`Open P2P order ${o.externalId}: NGN 250,000`);
+    expect(sos).toContain('Trading session ARMED on OKX demo');
+    expect(sos).not.toContain('Ada');
+  });
+});

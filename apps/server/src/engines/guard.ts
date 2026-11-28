@@ -41,7 +41,9 @@ export type ReasonCode =
   | 'BLOCKLISTED_LINK'
   | 'URGENCY_MONEY'
   /** Uses an official account's username, but the Telegram user ID is a different account. */
-  | 'OFFICIAL_ID_MISMATCH';
+  | 'OFFICIAL_ID_MISMATCH'
+  /** Account-level signals Telegram exposes (bot account, no username) on a sender that also claims staff. */
+  | 'ACCOUNT_INDICATOR';
 export type AccountClaim =
   | 'WITHDRAWAL_PENDING'
   | 'ACCOUNT_FROZEN'
@@ -53,7 +55,13 @@ export type AccountClaim =
 export interface GuardInput {
   text: string;
   /** From Telegram forward_origin; userId is the permanent Telegram user id (absent for hidden senders). */
-  sender?: { username?: string; displayName?: string; hidden?: boolean; userId?: number };
+  sender?: {
+    username?: string;
+    displayName?: string;
+    hidden?: boolean;
+    userId?: number;
+    isBot?: boolean;
+  };
   forwardedPrivateDm: boolean; // true when the user forwarded a private DM to the bot
 }
 export interface GuardContext {
@@ -86,6 +94,7 @@ const CODE_ORDER: readonly ReasonCode[] = [
   'BLOCKLISTED_LINK',
   'SCRIPT_PHRASE',
   'URGENCY_MONEY',
+  'ACCOUNT_INDICATOR',
 ];
 const CLAIM_ORDER: readonly AccountClaim[] = [
   'WITHDRAWAL_PENDING',
@@ -394,6 +403,7 @@ const POINTS: Partial<Record<ReasonCode, number>> = {
   LOOKALIKE_NAME: 2,
   SCRIPT_PHRASE: 2,
   URGENCY_MONEY: 2,
+  ACCOUNT_INDICATOR: 1,
 };
 const ALWAYS_HIGH: ReadonlySet<ReasonCode> = new Set([
   'SECRET_REQUEST',
@@ -468,6 +478,12 @@ export function detectScam(input: GuardInput, ctx: GuardContext): GuardResult {
 
   if (codes.has('STAFF_CLAIM') && input.forwardedPrivateDm) {
     add('FIRST_CONTACT_STAFF', 'Staff never DM first');
+  }
+
+  // Account indicators, where Telegram exposes them, on a sender that claims to be staff.
+  if (codes.has('STAFF_CLAIM') && input.sender && !isVerified && !input.sender.hidden) {
+    if (input.sender.isBot) add('ACCOUNT_INDICATOR', 'Sender is a bot account, not a person');
+    else if (!input.sender.username) add('ACCOUNT_INDICATOR', 'Sender has no username');
   }
 
   if (anyAffirmative(text, SECRET_PATTERNS)) {

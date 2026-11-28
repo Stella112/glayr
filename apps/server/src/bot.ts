@@ -43,7 +43,12 @@ export function senderFromOrigin(o: MessageOrigin | undefined): GuardInput['send
     case 'user': {
       const u = o.sender_user;
       const displayName = [u.first_name, u.last_name].filter(Boolean).join(' ');
-      return { ...(u.username ? { username: u.username } : {}), displayName, userId: u.id };
+      return {
+        ...(u.username ? { username: u.username } : {}),
+        displayName,
+        userId: u.id,
+        isBot: u.is_bot,
+      };
     }
     case 'hidden_user':
       return { displayName: o.sender_user_name, hidden: true };

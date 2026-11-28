@@ -9,6 +9,7 @@ import { randomBytes, randomInt } from 'node:crypto';
 import {
   clip,
   copy,
+  formatNaira,
   maskName,
   type InputAction,
   type InputSource,
@@ -1799,6 +1800,27 @@ export class GlayrRuntime {
 
   // ── SOS ──────────────────────────────────────────────────────────────────────────────────────────────
 
+  /** What money action is in progress, for the SOS (no keys, no full names). */
+  private sosTransactionDetails(): string[] {
+    const out: string[] = [];
+    const o = this.order;
+    if (o && !o.released) {
+      out.push(
+        `Open P2P order ${o.externalId}: ${formatNaira(o.amountMinor)}, payment check: ${o.last?.verdict ?? 'waiting'} [Bybit P2P: MOCK].`,
+      );
+    }
+    const m = this.meetSession;
+    if (m && m.state !== 'FINAL') {
+      out.push(
+        `In-person deal: expecting ${formatTokenAmount(m.amount)} tUSDT from ${shortAddr(m.expectedFrom)} on BSC testnet, status ${m.state}${m.confirmations !== undefined ? ` (${m.confirmations}/${m.required})` : ''}.`,
+      );
+    }
+    const t = this.d.trade.status();
+    if (t.state === 'ARMED' || t.state === 'AWAY')
+      out.push(`Trading session ${t.state} on ${t.exchange}.`);
+    return out;
+  }
+
   async sos(): Promise<boolean> {
     const now = this.d.now();
     if (this.ownerTgId === undefined) return false;
@@ -1817,6 +1839,7 @@ export class GlayrRuntime {
       a
         ? `They were being targeted: ${a.guard.risk} risk${a.brand ? `, fake ${a.brand} support` : ''}. Evidence #${a.evidenceId} saved.`
         : '',
+      ...this.sosTransactionDetails(),
       'Please call them now. Do not send money to anyone on their behalf.',
     ]
       .filter(Boolean)
