@@ -56,8 +56,11 @@ Every money action passes two checks: **Presence** (the user is really there: gl
 - **Truth's deposit/withdrawal history is MOCK** (not available on demo accounts). **Bybit P2P is MOCK** (no testnet).
 - **Two-key confirm** (ring hold + temple hold within 3 s) uses the SDK's long-press source; the simulator does not
   report it, so the dev panel's press-source toggle (**SIMULATED SIGNAL**) stands in. An unknown source never counts.
-- **Voice** works only in the wearer's own voice: "Glayr buy 0.001 at 45000" (same path as `/order`, big orders still
-  need two keys), "Glayr disarm / kill". It needs a Deepgram key.
+- **Voice** works only in the wearer's own voice (Deepgram Nova-3). Tested live in the simulator on 29 Nov: a spoken
+  "Fed" sentence → Event alert; "Glasses, disarm" → disarmed; "Glasses, buy 0.001 at 50000" → order placed on OKX
+  demo (same path as `/order`, big orders still need two keys); "Glasses, kill" → remote kill. "Glasses" is the
+  reliable wake word (Deepgram rarely spells "Glayr" right); Deepgram finalises word by word, so orders are read from
+  the last 6 s, in memory only. The speaker is a **SIMULATED SIGNAL** in the simulator.
 - **Receipts are protected messages** (`protect_content`: no forwarding or saving; confirmed live). Telegram refused
   the receipt **widget** for this bot (`INPUT_MEDIA_WIDGET_NOT_ALLOWED`), so the protected text receipt is used.
 - **Glayr Pro (Telegram Stars)**: `/pro` makes a real 30-day Stars subscription invoice. Stars are real money, so it
