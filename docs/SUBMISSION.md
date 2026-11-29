@@ -1,48 +1,62 @@
-# DoraHacks submission — draft
+# GLAYR — DoraHacks submission (ready to paste)
 
-**Project:** Glayr · **Tagline:** Your phone can be faked. Your glasses can't.
-**Tracks:** 03 Exchanges & Stocks (main) · 01 Messaging & News · Best Telegram integration
+**Name:** GLAYR
+**Tagline:** Your phone can be faked. Your glasses can't.
+**Tracks:** Track 03 — Exchanges & Stocks (primary) · Track 01 — Messaging & News · Best Telegram Integration
+**Links:** site https://glayr.xyz · bot https://t.me/Glayrbot · receipt checker https://glayr.xyz/verify · repo (GitHub, Stella112) · demo video (≤ 3 min)
 
-## Short description (paste into the form)
+## What it does that Even AI can't (one sentence)
 
-**Problem.** Crypto users lose money in moments where the only "proof" is on their phone: a fake support agent
-says a withdrawal is pending, a P2P buyer sends a fake payment screenshot, an order keeps running while they are
-away, a lookalike admin joins their group. Everything on a phone screen can be forged.
+Even AI answers questions; GLAYR checks your money against the source of truth — your exchange, your bank payment and
+the chain — and only lets your exchange orders live while you are actually wearing the glasses.
 
-**Who it's for.** People who trade on exchanges and sell crypto P2P, and who use Telegram every day — the place
-where most of these scams start.
+## Problem
 
-**How it works.** Glayr lives in a Telegram bot and on Even Realities G2 glasses. When money is at risk, the
-glasses show one line taken straight from the source of truth, not from the phone:
+In 2025 Americans reported $11.4 billion in crypto fraud losses to the FBI (IC3 Internet Crime Report 2025). Most of it
+starts with a screen people trust: fake exchange support DMs, fake payment screenshots in P2P trades, orders left
+running while nobody is watching, in-person deals, and impersonators in Telegram groups.
 
-- **Trade:** orders stay live only while the glasses are worn. Glayr heartbeats the exchange's own dead-man's
-  switch (OKX demo `cancel-all-after`); glasses off, phone dead or server killed → the exchange cancels the orders
-  itself. Back on → an away report.
-- **Guard + Truth:** forward a suspicious DM to the bot → the glasses say "Fake Bybit support · No withdrawal
-  pending", checked against the real exchange account. Hold → SOS to a trusted contact.
-- **Release:** a P2P seller may release only when the real payment arrived (Paystack test mode), for the exact
-  amount, from the right name, with a never-used reference. A screenshot is not a payment.
-- **Watch + Shield:** 471k known phishing sites checked on every forwarded link; lookalike admins flagged in groups.
-- **Setup** in a Telegram Mini App; every verdict carries an HMAC-signed receipt.
+## Who it's for
 
-**Safety.** Testnet, demo and sandbox only; a boot guard refuses mainnet hosts, live payment keys and
-withdraw-capable exchange keys. Mocked parts (Bybit P2P, wallet history, payer name) are labelled `MOCK` on the
-glasses and in Telegram.
+P2P crypto merchants, active traders, Telegram crypto communities, and anyone who meets buyers in person.
 
-**Built during the hackathon** (first commit Nov 27, 2026) on the Even Hub SDK, simulator and minimal template.
-Demoed in the Even Hub simulator (no G2 hardware).
+## How it works
+
+Every money moment passes two checks: **Presence** (glasses worn, a deliberate hold, the wearer's own voice) and
+**Proof** (the exchange API, the payment provider, the blockchain). The result is one line on the G2 lens.
+
+- **Guard + Truth** — forward a suspicious Telegram message; in under 2 s the lens says "Fake Bybit support · No
+  withdrawal pending", checked against your own OKX account. Tap = mark scam, hold = SOS to your trusted contact.
+- **Trade** — OKX's own `cancel-all-after` dead man's switch is renewed only while the glasses are worn. Glasses off,
+  app closed or server dead → the exchange cancels your orders by itself; stops are kept and tightened; an away report
+  when you return. Binance demo futures as the second exchange. Two-key confirm and voice orders in the wearer's voice.
+- **Pay** — P2P release only when the real payment arrived: exact amount, matching name, never reused (Paystack test
+  mode). In-person sales are checked on BNB Chain testnet: right sender, 12 confirmations, final.
+- **Watch + Shield** — 471k phishing sites and official exchange notices; fake admins flagged in groups in 0.2 s.
+- **Proof** — every verdict, release and deal is a signed (SHA-256 + Ed25519), forward-protected Telegram receipt that
+  anyone can verify at glayr.xyz/verify.
+
+Setup: `/setup` → the glasses show a 6-digit code → enter it in the Telegram Mini App → add an OKX demo key (read +
+trade; keys that can withdraw are refused) → trusted contact + SOS word.
+
+## What is real vs mocked
+
+Real: OKX demo trading, Binance demo futures, Paystack test payments, BNB Chain testnet (tUSDT
+`0x02632ada0f804316e9a599ba8514f48888f920f7`), Telegram bot + Mini App, Deepgram voice, signed receipts, public
+phishing lists. Mocked (labelled MOCK everywhere): Bybit P2P orders (no testnet), exchange wallet history (not on demo
+accounts), the payer name on Paystack card payments. Wear status and speaker are a labelled SIMULATED SIGNAL in the
+simulator (no G2 hardware). Testnet / demo / sandbox only — no real funds.
+
+## Built during the hackathon
+
+All GLAYR code was written Nov 23–29, 2026. It builds on the Even Hub SDK, simulator, CLI and minimal template, open
+libraries (Fastify, grammY, React, Vite, Next.js, viem, better-sqlite3), the public ScamSniffer and MetaMask lists, and
+the documented OKX, Binance, Bybit, Paystack, Telegram and Deepgram APIs.
 
 ## Feature requests (≤ 5)
 
-1. Bybit: a P2P testnet / sandbox advertiser account.
-2. OKX and Binance: deposit/withdrawal history on demo trading accounts.
-3. Even Realities: `isWearing` device status and long-press source (ring vs temple) in the simulator.
-4. Telegram: a business-bot test environment without Premium.
-5. Even Realities: calibrated mic direction / speaker role on G2 for "spoken by the wearer" checks.
-
-## Still to fill in before submitting
-
-- [ ] Public GitHub repo URL (README clone line says `<this-repo-url>`).
-- [ ] Demo video link (≤ 3 min).
-- [ ] Optional: attach `glayr.ehpk` (build with `pnpm --filter @glayr/glasses pack:release`).
-- [ ] If the video hook uses a loss figure, cite its source (none is cited yet).
+1. Bybit — a P2P testnet / sandbox advertiser.
+2. OKX / Binance — deposit and withdrawal history on demo accounts.
+3. Even Realities — `isWearing` and the ring-vs-temple long-press source in the simulator.
+4. Telegram — a business-bot (Chat Automation) test environment without Premium.
+5. Even Realities — speaker role / mic direction on G2 so "spoken by the wearer" can gate money actions.
