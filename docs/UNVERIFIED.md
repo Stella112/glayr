@@ -39,4 +39,4 @@ to "Verified".
 
 | Binance demo countdownTime above 10000 ms (CLAUDE.md mentions 120000) | Binance Trade window capped at 10 s | live call | not tested; adapter refuses >10 s |
 | Binance futures positions (positionRisk) | Binance snapshot reports positionsOpen 0 | Binance docs + live call | not read |
-| Fortytwo live call (no FORTYTWO_API_KEY in .env yet) | AI reader | live call | run once the key is in .env |
+| Fortytwo chat completions with a strict JSON schema: verified live 2026-11-29 (synthetic message; 2 claims; ~5 s) | AI reader | live call | done; runs after the alert so it never delays it |

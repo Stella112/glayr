@@ -1174,23 +1174,6 @@ export class GlayrRuntime {
       now,
     );
 
-    // AI reading (optional): suggests claims the rules missed. It only widens which read-only checks run;
-    // risk stays rule-based and the exchange data decides each claim.
-    let aiAdded: AccountClaim[] = [];
-    if (this.d.ai) {
-      try {
-        const known = new Set<string>(guard.accountClaims);
-        const valid = new Set<string>(ACCOUNT_CLAIMS);
-        aiAdded = (await this.d.ai.readClaims(maskEvidence(msg.text, senderName))).filter(
-          (c): c is AccountClaim => valid.has(c) && !known.has(c),
-        );
-        guard.accountClaims.push(...aiAdded);
-        audit(this.d.db, 'ai', 'CLAIMS_SUGGESTED', { added: aiAdded }, now);
-      } catch (e) {
-        audit(this.d.db, 'ai', 'UNAVAILABLE', { error: (e as Error).message.slice(0, 80) }, now);
-      }
-    }
-
     let truth: TruthReport | undefined;
     if (guard.accountClaims.length > 0) {
       truth = await checkClaims(
@@ -1257,10 +1240,6 @@ export class GlayrRuntime {
       `⚠️ ${guard.risk} risk${guard.brand ? ` · claims to be ${guard.brand}` : ''}`,
       ...guard.reasons.map((r) => `• ${r}`),
     ];
-    if (aiAdded.length > 0)
-      lines.push(
-        `• AI reading (suggestion only): also claims ${aiAdded.map((c) => c.toLowerCase().replace(/_/g, ' ')).join(', ')}, checked below`,
-      );
     if (truth) {
       lines.push('', `Glayr checked ${truth.exchange}:`);
       for (const c of truth.claims)
@@ -1271,6 +1250,14 @@ export class GlayrRuntime {
       '',
       `Evidence #${evidenceId} saved (masked). On the glasses: tap = mark scam, hold = SOS.`,
     );
+    // AI reading runs after the alert (it takes seconds), so it never delays the glasses.
+    if (this.d.ai)
+      this.aiFollowUp = this.aiReadAfterAlert(
+        maskEvidence(msg.text, senderName),
+        guard.accountClaims,
+        msg.messageId,
+        evidenceId,
+      );
     return this.signed(lines.join('\n'), 'verdict', {
       evidence: evidenceId,
       risk: guard.risk,
@@ -1290,6 +1277,59 @@ export class GlayrRuntime {
           }
         : null,
     });
+  }
+
+  /** The latest AI follow-up (tests await it). */
+  aiFollowUp: Promise<void> | undefined;
+
+  /**
+   * Optional AI reading (Fortytwo): suggests account claims the rules missed. It only widens which read-only
+   * exchange checks run; the risk stays rule-based and the exchange data decides each claim. Sent as a
+   * follow-up message only when it adds something.
+   */
+  private async aiReadAfterAlert(
+    maskedText: string,
+    ruleClaims: readonly AccountClaim[],
+    messageId: string,
+    evidenceId: number,
+  ): Promise<void> {
+    let added: AccountClaim[];
+    try {
+      const known = new Set<string>(ruleClaims);
+      const valid = new Set<string>(ACCOUNT_CLAIMS);
+      added = (await this.d.ai!.readClaims(maskedText)).filter(
+        (c): c is AccountClaim => valid.has(c) && !known.has(c),
+      );
+      audit(this.d.db, 'ai', 'CLAIMS_SUGGESTED', { added }, this.d.now());
+    } catch (e) {
+      audit(
+        this.d.db,
+        'ai',
+        'UNAVAILABLE',
+        { error: (e as Error).message.slice(0, 80) },
+        this.d.now(),
+      );
+      return;
+    }
+    if (added.length === 0) return;
+    const now = this.d.now();
+    const truth = await checkClaims(added, this.d.truthSource, this.d.wallet, now, this.lastTruth);
+    saveVerdict(this.d.db, 'truth', messageId, truth.verdict, truth.claims, now);
+    const lines = [
+      `🤖 AI reading (suggestion only) for evidence #${evidenceId}: the message also claims ${added.map((c) => c.toLowerCase().replace(/_/g, ' ')).join(', ')}.`,
+      `Glayr checked ${truth.exchange}:`,
+      ...truth.claims.map(
+        (c) => `• [${c.status}] ${c.finding}${c.mock ? ' [MOCK: wallet history]' : ''}`,
+      ),
+      'The AI only chose what to check; the result comes from your exchange data.',
+    ];
+    this.notifyOwner(
+      this.signed(lines.join('\n'), 'verdict', {
+        evidence: evidenceId,
+        ai: true,
+        claims: truth.claims.map((c) => ({ claim: c.claim, status: c.status, mock: c.mock })),
+      }),
+    );
   }
 
   // ── Release ──────────────────────────────────────────────────────────────────────────────────────────

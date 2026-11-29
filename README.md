@@ -58,7 +58,7 @@ Every money action passes two checks: **Presence** (the user is really there: gl
 - **Event reacts to what it hears**; a scheduled economic calendar would need a verified public calendar API.
 - **Meet's spoken price check** covers BTC (the market Glayr reads from a verified source).
 - **AI never decides**: Fortytwo (optional) only suggests which claims to check; every verdict comes from fixed rules
-  plus exchange, payment, chain or list data. Without `FORTYTWO_API_KEY` it is off; its live call is not yet verified.
+  plus exchange, payment, chain or list data. It runs after the alert (it takes ~5 s) and sends a follow-up only when it adds a claim.
 - **Binance**: the verified countdown range is 1–10 s, so Glayr heartbeats every 4 s; positions are not read there.
 - **Meet exchange credit** is **MOCK** when the receiving address is your exchange deposit address (demo accounts
   have no deposit history); for a personal wallet it says "not applicable".

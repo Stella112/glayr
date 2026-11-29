@@ -972,21 +972,29 @@ describe('AI reading (Fortytwo) is a suggestion only', () => {
     (rt as unknown as { d: { ai: typeof ai } }).d.ai = ai;
   };
 
-  it('adds the claims it reads, Truth checks them, and the risk stays rule-based', async () => {
+  it('the alert does not wait for the AI; its claims follow as a checked message', async () => {
     pairedSession();
     const plain = await rt.handleForward(OWNER, MSG);
     const risk = plain.match(/(LOW|MEDIUM|HIGH) risk/)![1];
     let sentText = '';
+    let answer: (c: string[]) => void = () => {};
     withAi({
-      readClaims: async (t) => {
+      readClaims: (t) => {
         sentText = t;
-        return ['ACCOUNT_FROZEN', 'NOT_A_CLAIM'];
+        return new Promise((r) => (answer = r)); // the AI is still thinking
       },
     });
     const reply = await rt.handleForward(OWNER, { ...MSG, messageId: 'm10' });
-    expect(reply).toContain(`${risk} risk`);
-    expect(reply).toContain('AI reading (suggestion only): also claims account frozen');
-    expect(reply).toMatch(/Glayr checked/);
+    expect(reply).toContain(`${risk} risk`); // replied (and alerted) before the AI answered
+    expect(reply).not.toContain('AI reading');
+    expect(lastScreen()!.screen).toBe('ALERT');
+    answer(['ACCOUNT_FROZEN', 'NOT_A_CLAIM']);
+    await rt.aiFollowUp;
+    const follow = sent.at(-1)!.text;
+    expect(follow).toContain('AI reading (suggestion only)');
+    expect(follow).toContain('also claims account frozen');
+    expect(follow).toMatch(/Glayr checked/);
+    expect(follow).not.toContain('NOT_A_CLAIM');
     expect(sentText).toContain('seed phrase');
   });
 
@@ -998,8 +1006,10 @@ describe('AI reading (Fortytwo) is a suggestion only', () => {
       },
     });
     const reply = await rt.handleForward(OWNER, MSG);
+    const before = sent.length;
+    await rt.aiFollowUp;
     expect(reply).toMatch(/(MEDIUM|HIGH) risk/);
-    expect(reply).not.toContain('AI reading');
+    expect(sent.length).toBe(before); // no follow-up message
   });
 });
 
