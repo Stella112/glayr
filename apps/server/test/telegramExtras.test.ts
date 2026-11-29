@@ -179,3 +179,16 @@ describe('voice orders split across transcripts', () => {
     expect(voiceOrderCommand('stand by 2 at 5')).toBeUndefined();
   });
 });
+
+describe('voice orders from tiny pieces (as Deepgram finalises them)', () => {
+  it('reads "50 thousand" and "0 point 001"', async () => {
+    const { spokenNumbers, voiceOrderCommand } = await import('../src/runtime.ts');
+    expect(spokenNumbers('at 50 thousand')).toBe('at 50000');
+    expect(spokenNumbers('buy 0 point 001')).toBe('buy 0.001');
+    expect(voiceOrderCommand('Glasses buy 0.001 At 50 thousand.')).toEqual({
+      side: 'buy',
+      sz: '0.001',
+      px: '50000',
+    });
+  });
+});

@@ -748,12 +748,20 @@ describe('spoken SOS code word (P1-4)', () => {
     expect(sent.at(-1)!.text).toMatch(/^Voice order: /);
   });
 
-  it('a voice order split across two transcripts is joined (within 5 s)', async () => {
+  it('a voice order finalised word by word is read from the last few seconds', async () => {
     const id = setup();
-    await say(id, 'self', 'Glasses, buy 0.001.');
+    for (const piece of ['Glasses', 'buy', '0.001', 'At', '50', 'thousand.']) {
+      await say(id, 'self', piece);
+    }
+    expect(sent.filter((m) => m.text.startsWith('Voice order:'))).toHaveLength(1);
+  });
+
+  it('pieces older than the window do not combine into an order', async () => {
+    const id = setup();
+    await say(id, 'self', 'Glasses, buy 0.001');
+    clock += 7_000;
+    await say(id, 'self', 'at 50 thousand');
     expect(sent.some((m) => m.text.startsWith('Voice order:'))).toBe(false);
-    await say(id, 'self', 'At 50,000.');
-    expect(sent.at(-1)!.text).toMatch(/^Voice order: /);
   });
 
   it('voiceTradeCommand reads only the wake word + command', () => {

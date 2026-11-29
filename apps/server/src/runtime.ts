@@ -648,8 +648,8 @@ export class GlayrRuntime {
   private wakeHeardAt = 0;
   /** VOICE_DEBUG only: last transcripts, memory only, never logged or stored. */
   private debugTranscripts: string[] = [];
-  /** The first half of a voice order split by speech-to-text (memory only, a few seconds). */
-  private orderPartial: { text: string; at: number } | undefined;
+  /** What was said in the last few seconds, for voice orders split into pieces (memory only). */
+  private voiceWindow: Array<{ text: string; at: number }> = [];
   private voiceCounts = {
     frames: 0,
     framesDropped: 0,
@@ -736,13 +736,18 @@ export class GlayrRuntime {
     }
     // Voice orders: only in the wearer's own voice, and through the same path as /order (armed only; big
     // orders still need the two-key confirm on the glasses).
-    // Speech-to-text often splits "Glasses, buy 0.001 | at 50,000". An unfinished order is kept in memory for
-    // a few seconds and joined with the next piece (never stored or logged).
-    const p = this.orderPartial;
-    const joined = p && this.d.now() - p.at <= WAKE_HOLD_MS ? `${p.text} ${text}` : text;
-    this.orderPartial = undefined;
-    const order = voiceOrderCommand(joined, woken || joined !== text);
-    if (!order && startsVoiceOrder(text)) this.orderPartial = { text, at: this.d.now() };
+    // Speech-to-text finalises tiny pieces ("Glasses" | "buy" | "0.001" | "at" | "50" | "thousand."), so voice
+    // orders are matched against a short rolling window of what was just said (memory only, never stored).
+    const now2 = this.d.now();
+    this.voiceWindow = [
+      ...this.voiceWindow.filter((w) => now2 - w.at <= VOICE_WINDOW_MS),
+      {
+        text,
+        at: now2,
+      },
+    ];
+    const order = voiceOrderCommand(this.voiceWindow.map((w) => w.text).join(' '));
+    if (order) this.voiceWindow = []; // one order per sentence
     if (order) {
       if (!wearer) {
         audit(this.d.db, 'voice', 'ORDER_NOT_WEARER', { roles, simulated }, this.d.now());
@@ -2383,11 +2388,13 @@ export function voiceOrderCommand(
   /** The wake word was heard on its own just before (speech-to-text split the sentence). */
   wokenRecently = false,
 ): { side: 'buy' | 'sell'; sz: string; px: string } | undefined {
-  const t = text
-    .toLowerCase()
-    .replace(/,(?=\d{3}\b)/g, '') // 45,000 → 45000
-    .replace(/[.,!?](?!\d)/g, ' ') // sentence punctuation, but keep decimal points (0.001)
-    .replace(/\s+/g, ' ');
+  const t = spokenNumbers(
+    text
+      .toLowerCase()
+      .replace(/,(?=\d{3}\b)/g, '') // 45,000 → 45000
+      .replace(/[.,!?](?!\d)/g, ' ') // sentence punctuation, but keep decimal points (0.001)
+      .replace(/\s+/g, ' '),
+  );
   const wake = wokenRecently ? String.raw`(?:${WAKE}\s+)?` : String.raw`\b${WAKE}\s+`;
   // "buy" is often heard as "by"/"bye"; accepted only right after the wake word (or a split wake word).
   const m = t.match(
@@ -2397,6 +2404,18 @@ export function voiceOrderCommand(
   );
   if (!m) return undefined;
   return { side: m[1] === 'sell' ? 'sell' : 'buy', sz: m[2]!, px: m[3]! };
+}
+
+/**
+ * Numbers as speech-to-text writes them: "50 thousand" → 50000, "1.5 thousand" → 1500, "0 point 001" → 0.001.
+ * (Deepgram numerals=true turns words into digits but may keep "thousand" as a word.)
+ */
+export function spokenNumbers(t: string): string {
+  return t
+    .replace(/\b(\d+)\s+point\s+(\d+)\b/g, '$1.$2')
+    .replace(/\b(\d+(?:\.\d+)?)\s+(thousand|k)\b/g, (_, n: string) =>
+      String(Math.round(Number(n) * 1000 * 1e8) / 1e8),
+    );
 }
 
 /** True when a transcript looks like the start of a voice order (to join it with the next piece). */
@@ -2429,6 +2448,9 @@ export function voiceTradeCommand(
   if (!m) return undefined;
   return m[1] === 'kill' || m[1] === 'kill all' || m[1] === 'cancel all' ? 'kill' : 'disarm';
 }
+
+/** Voice orders: pieces spoken within this window are read together. */
+export const VOICE_WINDOW_MS = 6_000;
 
 /** How long a lone wake word keeps the next command valid (speech-to-text may split the sentence). */
 export const WAKE_HOLD_MS = 5_000;
