@@ -160,3 +160,22 @@ describe('voice: "this arm" mishearing', () => {
     expect(voiceTradeCommand('this arm hurts a lot')).toBeUndefined();
   });
 });
+
+describe('voice orders split across transcripts', () => {
+  it('joins "Glasses, buy 0.001." with "At 50,000." and accepts "by" after the wake word', async () => {
+    const { voiceOrderCommand, startsVoiceOrder } = await import('../src/runtime.ts');
+    expect(startsVoiceOrder('Glasses, buy 0.001.')).toBe(true);
+    expect(startsVoiceOrder('I want to buy a car')).toBe(false);
+    expect(voiceOrderCommand('Glasses, buy 0.001. At 50,000.', true)).toEqual({
+      side: 'buy',
+      sz: '0.001',
+      px: '50000',
+    });
+    expect(voiceOrderCommand('Glasses, by 0.001 at 50000.')).toEqual({
+      side: 'buy',
+      sz: '0.001',
+      px: '50000',
+    });
+    expect(voiceOrderCommand('stand by 2 at 5')).toBeUndefined();
+  });
+});

@@ -644,6 +644,8 @@ export class GlayrRuntime {
    */
   /** Voice diagnostics for the dev panel: counts only, never transcript text. */
   private wakeHeardAt = 0;
+  /** The first half of a voice order split by speech-to-text (memory only, a few seconds). */
+  private orderPartial: { text: string; at: number } | undefined;
   private voiceCounts = {
     frames: 0,
     framesDropped: 0,
@@ -727,7 +729,13 @@ export class GlayrRuntime {
     }
     // Voice orders: only in the wearer's own voice, and through the same path as /order (armed only; big
     // orders still need the two-key confirm on the glasses).
-    const order = voiceOrderCommand(text, woken);
+    // Speech-to-text often splits "Glasses, buy 0.001 | at 50,000". An unfinished order is kept in memory for
+    // a few seconds and joined with the next piece (never stored or logged).
+    const p = this.orderPartial;
+    const joined = p && this.d.now() - p.at <= WAKE_HOLD_MS ? `${p.text} ${text}` : text;
+    this.orderPartial = undefined;
+    const order = voiceOrderCommand(joined, woken || joined !== text);
+    if (!order && startsVoiceOrder(text)) this.orderPartial = { text, at: this.d.now() };
     if (order) {
       if (!wearer) {
         audit(this.d.db, 'voice', 'ORDER_NOT_WEARER', { roles, simulated }, this.d.now());
@@ -2368,15 +2376,26 @@ export function voiceOrderCommand(
   /** The wake word was heard on its own just before (speech-to-text split the sentence). */
   wokenRecently = false,
 ): { side: 'buy' | 'sell'; sz: string; px: string } | undefined {
-  const t = text.toLowerCase().replace(/,(?=\d{3}\b)/g, '');
-  const wake = wokenRecently ? String.raw`(?:${WAKE}[\s,.!]+)?` : String.raw`\b${WAKE}[\s,.!]+`;
+  const t = text
+    .toLowerCase()
+    .replace(/,(?=\d{3}\b)/g, '') // 45,000 → 45000
+    .replace(/[.,!?](?!\d)/g, ' ') // sentence punctuation, but keep decimal points (0.001)
+    .replace(/\s+/g, ' ');
+  const wake = wokenRecently ? String.raw`(?:${WAKE}\s+)?` : String.raw`\b${WAKE}\s+`;
+  // "buy" is often heard as "by"/"bye"; accepted only right after the wake word (or a split wake word).
   const m = t.match(
     new RegExp(
-      String.raw`${wake}(buy|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b`,
+      String.raw`${wake}(buy|by|bye|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b`,
     ),
   );
   if (!m) return undefined;
-  return { side: m[1] as 'buy' | 'sell', sz: m[2]!, px: m[3]! };
+  return { side: m[1] === 'sell' ? 'sell' : 'buy', sz: m[2]!, px: m[3]! };
+}
+
+/** True when a transcript looks like the start of a voice order (to join it with the next piece). */
+export function startsVoiceOrder(text: string): boolean {
+  const t = text.toLowerCase().replace(/[^a-z0-9. ]+/g, ' ');
+  return new RegExp(String.raw`\b${WAKE}\b`).test(t) && /\b(buy|by|bye|sell)\b/.test(t);
 }
 
 /**
