@@ -160,3 +160,22 @@ footer {
   color: var(--muted);
   font-size: 14px;
 }
+.features {
+  display: grid;
+  gap: 12px;
+}
+.features .card p {
+  color: var(--text);
+}
+.parts {
+  margin: 10px 0 0;
+  padding-left: 18px;
+  color: var(--muted);
+  font-size: 15px;
+}
+.parts li {
+  margin: 6px 0;
+}
+.parts strong {
+  color: var(--text);
+}

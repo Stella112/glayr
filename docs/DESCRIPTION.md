@@ -28,61 +28,7 @@ Every sensitive financial interaction is evaluated through two principles:
 * Presence: Is the user present and deliberately authorizing the action?
 * Proof: Does independent financial evidence support the claim?
 
-Complete features
-1. GLAYR Guard Inbox
-Detects suspicious messages within authorized Telegram conversations through Telegram's official Chat Automation integration.
-Guard Inbox identifies:
-
-* Fake exchange support agents.
-* Fake Safeguard and verification bots.
-* Lookalike usernames and homoglyph impersonation.
-* Suspicious links and phishing domains.
-* Requests for recovery phrases, passwords or verification codes.
-* Manipulative financial instructions and artificial urgency.
-* Suspicious account indicators where available.
-
-Official accounts are checked against known identifiers rather than relying solely on display names.
-GLAYR preserves authorized evidence already captured when suspicious messages are subsequently deleted.
-Users can review warnings on the glasses, request further verification and approve safe replies. Blocking and reporting are supported where Telegram permissions permit.
-Example: “Suspected fake Bybit support. Username does not match official records.”
-2. GLAYR Truth
-Independently verifies financial claims against the user's connected exchange account.
-When someone claims that a withdrawal is pending, a deposit has failed, an unauthorized position exists or an account has been compromised, GLAYR checks the available exchange data.
-It examines balances, orders, positions, deposit records, withdrawal records and supported account information.
-Results are classified as verified, contradicted, unverified or stale.
-Example: “Claim contradicted. No matching pending withdrawal found.”
-GLAYR verifies specific claims without falsely guaranteeing that an entire account is secure.
-3. GLAYR Watch
-A dedicated Telegram financial security and news channel that delivers relevant, verified information.
-GLAYR Watch monitors:
-
-* Official exchange security announcements.
-* New phishing campaigns and malicious domains.
-* Fake support and verification-bot campaigns.
-* Exchange maintenance and service disruptions.
-* Deposit and withdrawal suspensions.
-* Token delistings and migrations.
-* Economic announcements.
-* Relevant regulatory developments.
-* Anonymized scam indicators voluntarily reported by GLAYR users.
-
-Information comes from official exchange sources, security feeds, Scam Sniffer, MetaMask phishing blocklists and permitted community reports.
-Alerts can be personalized according to connected exchanges and relevant assets.
-Example: “New security warning: fake OKX support accounts targeting Telegram users.”
-4. GLAYR Shield
-Protects members of Telegram cryptocurrency communities against administrator impersonation.
-GLAYR compares accessible administrator identities against suspicious accounts, detects lookalike names and identifies potentially fraudulent financial requests.
-Targeted users receive private warnings where supported, while authorized administrators can review suspicious accounts and take moderation actions.
-Users can also request verification of suspicious messages within eligible Telegram conversations.
-Example: “Suspected fake administrator. Do not send funds.”
-5. GLAYR SOS and Proof Receipts
-Provides emergency communication and verifiable evidence across the application.
-Users configure a trusted Telegram contact and an emergency code word.
-During a threatening situation, a manual trigger or recognized code word attempts to send an SOS containing authorized location information, transaction details, timestamps and relevant evidence.
-GLAYR also delivers signed financial receipts, trading-session reports, scam evidence and payment verification results through Telegram.
-Receipts are cryptographically signed and tamper-evident. Sensitive information is shared only with authorized recipients.
-SOS delivery depends on connectivity and successful message transmission.
-6. GLAYR Mini App
+Control centre: GLAYR Mini App
 A Telegram-based control center that simplifies security configuration.
 Users can:
 
@@ -100,7 +46,41 @@ Users can:
 
 Sensitive settings require secure reauthentication, including biometrics where supported.
 Exchange credentials are encrypted on the backend, and withdrawal permissions are prohibited.
-7. GLAYR Trade
+Complete features
+1. GLAYR Guard
+Protects users from scam messages, false account claims and administrator impersonation on Telegram.
+Guard Inbox
+Detects suspicious messages within authorized Telegram conversations through Telegram's official Chat Automation integration.
+Guard Inbox identifies:
+
+* Fake exchange support agents.
+* Fake Safeguard and verification bots.
+* Lookalike usernames and homoglyph impersonation.
+* Suspicious links and phishing domains.
+* Requests for recovery phrases, passwords or verification codes.
+* Manipulative financial instructions and artificial urgency.
+* Suspicious account indicators where available.
+
+Official accounts are checked against known identifiers rather than relying solely on display names.
+GLAYR preserves authorized evidence already captured when suspicious messages are subsequently deleted.
+Users can review warnings on the glasses, request further verification and approve safe replies. Blocking and reporting are supported where Telegram permissions permit.
+Example: “Suspected fake Bybit support. Username does not match official records.”
+Truth
+Independently verifies financial claims against the user's connected exchange account.
+When someone claims that a withdrawal is pending, a deposit has failed, an unauthorized position exists or an account has been compromised, GLAYR checks the available exchange data.
+It examines balances, orders, positions, deposit records, withdrawal records and supported account information.
+Results are classified as verified, contradicted, unverified or stale.
+Example: “Claim contradicted. No matching pending withdrawal found.”
+GLAYR verifies specific claims without falsely guaranteeing that an entire account is secure.
+Shield
+Protects members of Telegram cryptocurrency communities against administrator impersonation.
+GLAYR compares accessible administrator identities against suspicious accounts, detects lookalike names and identifies potentially fraudulent financial requests.
+Targeted users receive private warnings where supported, while authorized administrators can review suspicious accounts and take moderation actions.
+Users can also request verification of suspicious messages within eligible Telegram conversations.
+Example: “Suspected fake administrator. Do not send funds.”
+2. GLAYR Trade
+Presence-controlled trading protection, including protection during major market-moving events.
+Presence-locked trading
 Presence-controlled trading protection powered by the exchange's own automatic order cancellation mechanism.
 GLAYR maintains a temporary Presence Lease while the glasses are being worn and the trading session is active.
 The server continuously renews the exchange's cancellation countdown. When the glasses are removed, the application closes, the phone loses connectivity or the server stops functioning, the countdown is no longer renewed.
@@ -123,7 +103,17 @@ Additional safeguards include:
 OKX Demo Trading is the primary integration, with Binance Demo Futures as the secondary integration.
 Example: “Desk disarmed. Two entry orders cancelled. Protective exits remain active.”
 Trade protects eligible outstanding orders. It cannot reverse executed trades or guarantee protection against liquidation.
-8. GLAYR Release
+Event protection
+Trading risk protection during major economic and market-moving events.
+GLAYR monitors scheduled economic releases, Federal Reserve speeches, inflation announcements, interest-rate decisions and important exchange events.
+During an active listening session, speech recognition identifies relevant market terms and displays them alongside current market information.
+Users configure protective policies in advance, allowing GLAYR to suspend managed entry orders, preserve separately managed protective exits and require deliberate rearming after an event.
+Event combines verified financial news, live market information and Presence Lease protection.
+Example: “Inflation announcement approaching. Managed entry orders suspended.”
+GLAYR does not predict market direction or guarantee prevention of financial losses.
+3. GLAYR Pay
+Independent proof of payment for P2P and in-person cryptocurrency transactions.
+Release (P2P payments)
 An independent payment verification system for P2P cryptocurrency merchants.
 Instead of trusting screenshots or messages claiming payment has been made, GLAYR checks the actual payment provider.
 Before release is approved within the GLAYR-controlled workflow, it verifies:
@@ -141,7 +131,7 @@ Release also includes order countdowns, partial-payment detection, third-party p
 Example: “NO MONEY. No matching bank payment received.”
 After verification: “Payment received. Amount and sender match. Hold to approve release.”
 The hackathon implementation uses genuine Paystack sandbox payment events and clearly labelled simulated Bybit P2P orders based on its documented API format.
-9. GLAYR Meet
+Meet (in-person transactions)
 Financial and personal safety protection for in-person cryptocurrency transactions.
 Before a meeting, users configure the expected transaction amount, asset, network, receiving address, session duration and trusted emergency contact.
 GLAYR verifies:
@@ -158,15 +148,33 @@ It can also compare a spoken transaction price against live market data to ident
 A secret code word or manual emergency control activates the Telegram SOS workflow.
 Example: “Transaction detected. Network confirmed. Exchange credit pending.”
 The hackathon demonstration uses mock USDT on BNB Smart Chain testnet.
-10. GLAYR Event
-Trading risk protection during major economic and market-moving events.
-GLAYR monitors scheduled economic releases, Federal Reserve speeches, inflation announcements, interest-rate decisions and important exchange events.
-During an active listening session, speech recognition identifies relevant market terms and displays them alongside current market information.
-Users configure protective policies in advance, allowing GLAYR to suspend managed entry orders, preserve separately managed protective exits and require deliberate rearming after an event.
-Event combines verified financial news, live market information and Presence Lease protection.
-Example: “Inflation announcement approaching. Managed entry orders suspended.”
-GLAYR does not predict market direction or guarantee prevention of financial losses.
-11. GLAYR Record
+4. GLAYR Watch
+A dedicated Telegram financial security and news channel that delivers relevant, verified information.
+GLAYR Watch monitors:
+
+* Official exchange security announcements.
+* New phishing campaigns and malicious domains.
+* Fake support and verification-bot campaigns.
+* Exchange maintenance and service disruptions.
+* Deposit and withdrawal suspensions.
+* Token delistings and migrations.
+* Economic announcements.
+* Relevant regulatory developments.
+* Anonymized scam indicators voluntarily reported by GLAYR users.
+
+Information comes from official exchange sources, security feeds, Scam Sniffer, MetaMask phishing blocklists and permitted community reports.
+Alerts can be personalized according to connected exchanges and relevant assets.
+Example: “New security warning: fake OKX support accounts targeting Telegram users.”
+5. GLAYR Proof
+Emergency communication, signed receipts and verifiable financial agreements.
+SOS and Proof Receipts
+Provides emergency communication and verifiable evidence across the application.
+Users configure a trusted Telegram contact and an emergency code word.
+During a threatening situation, a manual trigger or recognized code word attempts to send an SOS containing authorized location information, transaction details, timestamps and relevant evidence.
+GLAYR also delivers signed financial receipts, trading-session reports, scam evidence and payment verification results through Telegram.
+Receipts are cryptographically signed and tamper-evident. Sensitive information is shared only with authorized recipients.
+SOS delivery depends on connectivity and successful message transmission.
+Record
 Converts spoken or written financial agreements into mutually confirmed, signed Telegram receipts.
 GLAYR extracts proposed terms and presents them to both parties for confirmation.
 Records may contain:
