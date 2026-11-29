@@ -73,6 +73,8 @@ export const PAIR_CODE_TTL_MS = 10 * 60_000;
 export const HOLD_TO_CONFIRM_MS = 1_500;
 /** How long "NOT RELEASED" stays up before the order countdown redraws (longer than a 2 s glance). */
 export const REFUSED_SHOW_MS = 4_000;
+/** Two-key confirm: both keys (ring, temple) must be held within this window. */
+export const TWO_KEY_WINDOW_MS = 3_000;
 
 export interface Notifier {
   send(tgUserId: number, text: string): Promise<void>;
@@ -1752,6 +1754,8 @@ export class GlayrRuntime {
         usd: number;
         expiresAt: number;
         token: string;
+        /** Two-key confirm: when each key (ring, temple) was last held. */
+        keys: Partial<Record<'ring' | 'temple', number>>;
       }
     | undefined;
 
@@ -1778,6 +1782,7 @@ export class GlayrRuntime {
         usd,
         expiresAt: now + 30_000,
         token: this.approvals.issue('order', orderBinding(side, sz, px, usd), now, 30_000),
+        keys: {},
       };
       audit(this.d.db, 'trade', 'ORDER_CONFIRM_REQUESTED', { side, sz, px, usd }, now);
       this.show({
@@ -1791,7 +1796,7 @@ export class GlayrRuntime {
         ),
         mock: false,
       });
-      return `Large order ($${usd.toFixed(0)}): hold on the glasses within 30 s to place it, or double tap to cancel.`;
+      return `Large order ($${usd.toFixed(0)}): two-key confirm. Within 30 s, hold the ring and the temple on the glasses (within 3 s of each other), or double tap to cancel.`;
     }
     return this.placeNow(side, sz, px, usd);
   }
@@ -2111,7 +2116,11 @@ export class GlayrRuntime {
 
   // ── input from the glasses ───────────────────────────────────────────────────────────────────────────
 
-  async input(sessionId: string, action: InputAction): Promise<void> {
+  async input(
+    sessionId: string,
+    action: InputAction,
+    source: InputSource = 'unknown',
+  ): Promise<void> {
     const s = this.sessions.get(sessionId);
     if (!s?.tgUserId) return;
     const now = this.d.now();
@@ -2233,6 +2242,20 @@ export class GlayrRuntime {
         }
         const p = this.pendingOrder;
         if (p && isHold) {
+          // Two-key confirm: a ring hold and a temple hold within 3 s. The press source comes from the SDK
+          // (long-press source, SDK 0.0.15+); the simulator does not report it, so the dev panel's
+          // SIMULATED SIGNAL stands in. An unknown source never counts (fail closed).
+          const key = source !== 'unknown' ? source : this.sim.longPressSource;
+          if (key === 'unknown') {
+            this.show({ screen: 'CONFIRM', lines: copy.orderWhichKey(), mock: false });
+            break;
+          }
+          p.keys[key] = now;
+          const other = key === 'ring' ? p.keys.temple : p.keys.ring;
+          if (other === undefined || now - other > TWO_KEY_WINDOW_MS) {
+            this.show({ screen: 'CONFIRM', lines: copy.orderSecondKey(key), mock: false });
+            break;
+          }
           this.pendingOrder = undefined;
           const auth = this.approvals.consume(
             p.token,

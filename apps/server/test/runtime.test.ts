@@ -802,21 +802,53 @@ describe('orders with deliberate confirmation (Trade)', () => {
     expect(placed).toEqual([['buy', '45000', '0.001']]);
   });
 
-  it('big order waits for a hold on the glasses, then places', async () => {
+  const hold = async (id: string, source: 'ring' | 'temple' | 'unknown') => {
+    await rt.input(id, 'long_press', source);
+    clock += 1_600;
+    await rt.input(id, 'long_press_release', source);
+  };
+
+  it('big order needs two keys: ring hold + temple hold within 3 s', async () => {
     const id = await armed();
-    expect(await rt.requestOrder('buy', '0.02', '45000')).toMatch(/hold on the glasses/);
+    expect(await rt.requestOrder('buy', '0.02', '45000')).toMatch(/two-key confirm/);
     expect(placed).toEqual([]);
     expect(lastScreen()!.lines).toEqual([
       'CONFIRM BUY 0.02 BTC',
       '@ 45,000 = $900',
-      'Hold 1.5 s to place',
+      'Hold ring + temple to place',
       'Double tap: cancel',
     ]);
-    await rt.input(id, 'long_press');
-    clock += 1_600;
-    await rt.input(id, 'long_press_release');
+    await hold(id, 'ring');
+    expect(placed).toEqual([]);
+    expect(lastScreen()!.lines.slice(0, 2)).toEqual(['RING OK', 'Now hold the temple']);
+    await hold(id, 'temple');
     expect(placed).toEqual([['buy', '45000', '0.02']]);
     expect(lastScreen()!.lines[0]).toBe('ORDER PLACED');
+  });
+
+  it('two-key: the same key twice, too slow, or an unknown source never places', async () => {
+    const id = await armed();
+    await rt.requestOrder('buy', '0.02', '45000');
+    await hold(id, 'ring');
+    await hold(id, 'ring');
+    expect(placed).toEqual([]);
+    clock += 4_000; // the ring hold is now older than 3 s
+    await hold(id, 'temple');
+    expect(placed).toEqual([]);
+    expect(lastScreen()!.lines[0]).toBe('TEMPLE OK');
+    await hold(id, 'unknown'); // simulator without the SIMULATED toggle
+    expect(lastScreen()!.lines[0]).toBe('KEY NOT RECOGNISED');
+    expect(placed).toEqual([]);
+  });
+
+  it('two-key in the simulator: the dev panel press source stands in (SIMULATED SIGNAL)', async () => {
+    const id = await armed();
+    await rt.requestOrder('sell', '0.02', '45000');
+    rt.sim.longPressSource = 'temple';
+    await hold(id, 'unknown');
+    rt.sim.longPressSource = 'ring';
+    await hold(id, 'unknown');
+    expect(placed).toEqual([['sell', '45000', '0.02']]);
   });
 
   it('big order: double tap cancels; an expired confirmation never places', async () => {

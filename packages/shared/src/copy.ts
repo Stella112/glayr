@@ -210,8 +210,18 @@ export const copy = {
   ): Lines => [
     clip(`CONFIRM ${side.toUpperCase()} ${size} ${asset}`, MAX_CHARS),
     clip(`@ ${price} = $${usd}`, MAX_CHARS),
-    'Hold 1.5 s to place',
+    'Hold ring + temple to place',
     'Double tap: cancel',
+  ],
+
+  /** Two-key confirm: the press source is unknown, so the hold does not count. */
+  orderWhichKey: (): Lines => ['KEY NOT RECOGNISED', 'Hold ring, then temple', 'Within 3 s'],
+
+  /** Two-key confirm: one key held, the other still needed within 3 s. */
+  orderSecondKey: (have: 'ring' | 'temple'): Lines => [
+    have === 'ring' ? 'RING OK' : 'TEMPLE OK',
+    have === 'ring' ? 'Now hold the temple' : 'Now hold the ring',
+    'Within 3 s',
   ],
 
   orderDone: (placed: boolean, detail: string): Lines => [
