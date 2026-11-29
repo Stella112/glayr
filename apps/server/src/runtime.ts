@@ -2438,15 +2438,17 @@ export function voiceTradeCommand(
     .replace(/[^a-z ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  // "disarm" is often heard as "dis arm" / "this arm"; those count only right after a wake word or as the whole
-  // utterance, never inside a longer sentence.
-  const cmd = String.raw`(disarm|dis arm|this arm|kill|kill all|cancel all)`;
+  // Real Deepgram mishearings (seen in testing): "disarm" → "dis arm" / "this arm"; "kill" → "killed";
+  // "glasses kill" → "glasses skill". They count only right after a wake word or as the whole utterance,
+  // never inside a longer sentence.
+  const cmd = String.raw`(disarm|dis arm|this arm|kill|killed|kill all|cancel all)`;
   const m =
     t.match(new RegExp(String.raw`\b${WAKE}\s+${cmd}\b`)) ??
+    t.match(/\bglasses\s+(skill)$/) ??
     t.match(new RegExp(String.raw`^${cmd}$`)) ??
     (wokenRecently ? t.match(new RegExp(String.raw`^${cmd}\b`)) : null);
   if (!m) return undefined;
-  return m[1] === 'kill' || m[1] === 'kill all' || m[1] === 'cancel all' ? 'kill' : 'disarm';
+  return ['disarm', 'dis arm', 'this arm'].includes(m[1]!) ? 'disarm' : 'kill';
 }
 
 /** Voice orders: pieces spoken within this window are read together. */
@@ -2460,7 +2462,7 @@ export function voiceShape(text: string): { wake: boolean; command: boolean } {
   const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
   return {
     wake: new RegExp(String.raw`\b${WAKE}\b`).test(t),
-    command: /\b(disarm|dis arm|this arm|kill|cancel all|buy|sell)\b/.test(t),
+    command: /\b(disarm|dis arm|this arm|kill|killed|skill|cancel all|buy|sell)\b/.test(t),
   };
 }
 

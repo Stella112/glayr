@@ -192,3 +192,13 @@ describe('voice orders from tiny pieces (as Deepgram finalises them)', () => {
     });
   });
 });
+
+describe('voice kill mishearings seen live', () => {
+  it('"Killed." alone and "Glasses skill." count as kill; sentences do not', async () => {
+    const { voiceTradeCommand } = await import('../src/runtime.ts');
+    expect(voiceTradeCommand('Killed.')).toBe('kill');
+    expect(voiceTradeCommand('Glasses skill.')).toBe('kill');
+    expect(voiceTradeCommand('he was killed yesterday')).toBeUndefined();
+    expect(voiceTradeCommand('my glasses skill level')).toBeUndefined();
+  });
+});
