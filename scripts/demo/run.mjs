@@ -119,9 +119,8 @@ const steps = {
   async release() {
     console.log('\n▶ Release — P2P proof of payment (Paystack TEST, Bybit P2P MOCK)');
     const o = await post('/dev/p2p/order', { amount: 250000, buyer: 'Ada Okafor' });
-    console.log(
-      `   order ${o.order} (MOCK) — payment link sent to Telegram${o.error ? ` · ${o.error}` : ''}`,
-    );
+    console.log(`   order ${o.order} (MOCK)${o.error ? ` · payment link failed: ${o.error}` : ''}`);
+    if (o.checkoutUrl) console.log(`   💳 Paystack TEST payment link: ${o.checkoutUrl}`);
     await wait(1500);
     await input('click');
     await wait(2500);
