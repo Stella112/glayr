@@ -3,7 +3,7 @@
  * VERIFIED (developers.deepgram.com, 2026-11-28): reference/speech-to-text/listen-streaming,
  *   docs/audio-keep-alive, docs/close-stream:
  *   - wss://api.deepgram.com/v1/listen, header `Authorization: Token <API_KEY>`
- *   - query: model=nova-3, encoding=linear16, sample_rate, channels, interim_results, punctuate, smart_format
+ *   - query: model=nova-3, encoding=linear16, sample_rate, channels, interim_results, smart_format, numerals, keyterm
  *   - results: { type: "Results", is_final, speech_final, channel: { alternatives: [{ transcript }] } }
  *   - `{"type":"KeepAlive"}` as a TEXT frame every 3–5 s; the socket closes after 10 s without audio/KeepAlive
  *   - `{"type":"CloseStream"}` flushes the remaining audio, then the server closes.
@@ -15,7 +15,12 @@ import { assertAllowedUrl, DEFAULT_ENDPOINTS } from '@glayr/shared';
 
 export const DEEPGRAM_LISTEN_URL =
   `${DEFAULT_ENDPOINTS.deepgramWs}/v1/listen?model=nova-3&encoding=linear16&sample_rate=16000&channels=1` +
-  '&interim_results=false&punctuate=false&smart_format=false';
+  // VERIFIED (2026-11-29): docs/smart-format ("smart_format=true", streaming supported; applies punctuation),
+  // reference/listen-streaming `numerals` ("Convert numbers from written format to numerical format"),
+  // docs/keyterm (Nova-3 streaming; repeat `keyterm=` per term; 500-token limit). Digits are needed for voice
+  // orders ("Glayr buy 0.001 at 45000"); "Glayr" is not a dictionary word, so it is boosted.
+  '&interim_results=false&smart_format=true&numerals=true' +
+  '&keyterm=Glayr&keyterm=CPI&keyterm=FOMC';
 
 /** What the server needs from any STT engine (Deepgram now; AssemblyAI could implement the same). */
 export interface SttStream {
