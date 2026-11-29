@@ -9,7 +9,7 @@ When money is at risk, the lens shows one line of truth, checked against your ex
 chain — never a screenshot, a caller or a chat message.
 
 **[Live site](https://glayr.xyz)** · **[Open @Glayrbot](https://t.me/Glayrbot)** ·
-**[Verify a receipt](https://glayr.xyz/verify)** · **[Demo video (2:34)](#demo-video)** ·
+**[Verify a receipt](https://glayr.xyz/verify)** · **[▶ Demo video (2:34)](https://youtu.be/2x2kTkivk40)** ·
 **[Quick start](#try-it-in-two-minutes)**
 
 ![Even AI answers. Glayr verifies.](docs/media/hero.jpg)
@@ -52,8 +52,10 @@ trading; the real API went from 2 open orders to 0._
 
 ## Demo video
 
-**GLAYR demo (2:34)** — live simulator footage, real Telegram, OKX demo, Paystack test and BNB Chain testnet data. The
-video file is attached to the DoraHacks submission.
+[![GLAYR demo video (2:34)](docs/media/hero.jpg)](https://youtu.be/2x2kTkivk40)
+
+**[▶ Watch the GLAYR demo on YouTube (2:34)](https://youtu.be/2x2kTkivk40)** — live simulator footage, real Telegram, OKX
+demo, Paystack test and BNB Chain testnet data.
 
 > **Testnet, demo and sandbox only.** Glayr never touches real funds. A startup guard refuses to boot against any
 > mainnet host, live payment key or withdraw-capable exchange key. Mocked parts are labelled **MOCK** everywhere (see
