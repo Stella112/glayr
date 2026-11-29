@@ -130,3 +130,24 @@ describe('voice wake word variants', () => {
     expect(voiceShape('Clair, disarm')).toEqual({ wake: true, command: true });
   });
 });
+
+describe('voice: split sentences and protective commands on their own', () => {
+  it('"disarm" alone counts; ordinary sentences with the word do not', async () => {
+    const { voiceTradeCommand } = await import('../src/runtime.ts');
+    expect(voiceTradeCommand('Disarm.')).toBe('disarm');
+    expect(voiceTradeCommand('Kill.')).toBe('kill');
+    expect(voiceTradeCommand('Glasses, disarm')).toBe('disarm');
+    expect(voiceTradeCommand('please disarm the alarm')).toBeUndefined();
+  });
+  it('after a lone wake word, the next command counts without repeating it', async () => {
+    const { voiceTradeCommand, voiceOrderCommand } = await import('../src/runtime.ts');
+    expect(voiceOrderCommand('Buy 0.001 at 45,000.')).toBeUndefined();
+    expect(voiceOrderCommand('Buy 0.001 at 45,000.', true)).toEqual({
+      side: 'buy',
+      sz: '0.001',
+      px: '45000',
+    });
+    expect(voiceTradeCommand('disarm now', true)).toBe('disarm');
+    expect(voiceTradeCommand('disarm now', false)).toBeUndefined();
+  });
+});

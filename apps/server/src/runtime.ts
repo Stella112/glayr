@@ -643,6 +643,7 @@ export class GlayrRuntime {
    * "unknown", so the dev panel's SIMULATED speaker signal stands in. Audio is streamed, never stored.
    */
   /** Voice diagnostics for the dev panel: counts only, never transcript text. */
+  private wakeHeardAt = 0;
   private voiceCounts = {
     frames: 0,
     framesDropped: 0,
@@ -708,9 +709,12 @@ export class GlayrRuntime {
     }
     const wearer = roles.self > 0 && roles.self >= roles.other + roles.unknown;
     const simulated = this.sim.speaker !== 'unknown';
-    // Voice Trade commands: "Glayr disarm" / "Glayr kill". Protective only (nothing is armed or placed by
-    // voice), and only in the wearer's own voice (speakerRole Self).
-    const cmd = voiceTradeCommand(text);
+    // Voice Trade commands ("Glayr disarm", "Glayr kill", voice orders): only in the wearer's own voice
+    // (speakerRole Self). A lone wake word ("Glayr…") keeps the next command valid for a few seconds.
+    const shape = voiceShape(text);
+    if (shape.wake && !shape.command) this.wakeHeardAt = this.d.now();
+    const woken = this.d.now() - this.wakeHeardAt <= WAKE_HOLD_MS;
+    const cmd = voiceTradeCommand(text, woken);
     if (cmd) {
       if (!wearer) {
         audit(this.d.db, 'voice', 'TRADE_CMD_NOT_WEARER', { cmd, roles, simulated }, this.d.now());
@@ -723,7 +727,7 @@ export class GlayrRuntime {
     }
     // Voice orders: only in the wearer's own voice, and through the same path as /order (armed only; big
     // orders still need the two-key confirm on the glasses).
-    const order = voiceOrderCommand(text);
+    const order = voiceOrderCommand(text, woken);
     if (order) {
       if (!wearer) {
         audit(this.d.db, 'voice', 'ORDER_NOT_WEARER', { roles, simulated }, this.d.now());
@@ -2353,7 +2357,7 @@ export class GlayrRuntime {
  * boosting. These sound-alikes are accepted; a command word must follow directly, and only the wearer's voice
  * counts, so ordinary speech does not trigger anything.
  */
-const WAKE = String.raw`(?:glayr|glare|glares|glair|glaire|gleir|glyr|glyer|gler|clair|claire|clare|glay|glayer)`;
+const WAKE = String.raw`(?:glayr|glare|glares|glair|glaire|gleir|glyr|glyer|gler|clair|claire|clare|glay|glayer|glasses|hey glasses)`;
 
 /**
  * "Glayr buy 0.001 at 45000" / "Glayr sell 0.002 at 61,500" → an order request, else undefined.
@@ -2361,24 +2365,45 @@ const WAKE = String.raw`(?:glayr|glare|glares|glair|glaire|gleir|glyr|glyer|gler
  */
 export function voiceOrderCommand(
   text: string,
+  /** The wake word was heard on its own just before (speech-to-text split the sentence). */
+  wokenRecently = false,
 ): { side: 'buy' | 'sell'; sz: string; px: string } | undefined {
   const t = text.toLowerCase().replace(/,(?=\d{3}\b)/g, '');
+  const wake = wokenRecently ? String.raw`(?:${WAKE}[\s,.!]+)?` : String.raw`\b${WAKE}[\s,.!]+`;
   const m = t.match(
     new RegExp(
-      String.raw`\b${WAKE}[\s,.!]+(buy|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b`,
+      String.raw`${wake}(buy|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b`,
     ),
   );
   if (!m) return undefined;
   return { side: m[1] as 'buy' | 'sell', sz: m[2]!, px: m[3]! };
 }
 
-/** "Glayr disarm" / "Glayr kill" / "Glayr cancel all", else undefined. */
-export function voiceTradeCommand(text: string): 'disarm' | 'kill' | undefined {
-  const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
-  const m = t.match(new RegExp(String.raw`\b${WAKE}\s+(disarm|dis arm|kill|cancel all)\b`));
+/**
+ * "Glayr disarm" / "Glasses, kill" / "Glayr cancel all" → a protective command, else undefined.
+ * Disarm and kill only make things safer, so an utterance that is ONLY the command word also counts
+ * (still wearer's voice only); so does the command right after the wake word was heard on its own.
+ */
+export function voiceTradeCommand(
+  text: string,
+  wokenRecently = false,
+): 'disarm' | 'kill' | undefined {
+  const t = text
+    .toLowerCase()
+    .replace(/[^a-z ]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cmd = String.raw`(disarm|dis arm|kill|kill all|cancel all)`;
+  const m =
+    t.match(new RegExp(String.raw`\b${WAKE}\s+${cmd}\b`)) ??
+    t.match(new RegExp(String.raw`^${cmd}$`)) ??
+    (wokenRecently ? t.match(new RegExp(String.raw`^${cmd}\b`)) : null);
   if (!m) return undefined;
-  return m[1] === 'kill' || m[1] === 'cancel all' ? 'kill' : 'disarm';
+  return m[1] === 'disarm' || m[1] === 'dis arm' ? 'disarm' : 'kill';
 }
+
+/** How long a lone wake word keeps the next command valid (speech-to-text may split the sentence). */
+export const WAKE_HOLD_MS = 5_000;
 
 /** Dev diagnostics: what kind of thing was heard, as flags only (no words are kept). */
 export function voiceShape(text: string): { wake: boolean; command: boolean } {
