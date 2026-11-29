@@ -43,7 +43,9 @@ export type ReasonCode =
   /** Uses an official account's username, but the Telegram user ID is a different account. */
   | 'OFFICIAL_ID_MISMATCH'
   /** Account-level signals Telegram exposes (bot account, no username) on a sender that also claims staff. */
-  | 'ACCOUNT_INDICATOR';
+  | 'ACCOUNT_INDICATOR'
+  /** The sender's Telegram Star rating level is negative ("likely reason for concern", Bot API UserRating). */
+  | 'NEGATIVE_RATING';
 export type AccountClaim =
   | 'WITHDRAWAL_PENDING'
   | 'ACCOUNT_FROZEN'
@@ -61,6 +63,8 @@ export interface GuardInput {
     hidden?: boolean;
     userId?: number;
     isBot?: boolean;
+    /** Telegram Star rating level (getChat → ChatFullInfo.rating.level), when Telegram reports one. */
+    ratingLevel?: number;
   };
   forwardedPrivateDm: boolean; // true when the user forwarded a private DM to the bot
 }
@@ -95,6 +99,7 @@ const CODE_ORDER: readonly ReasonCode[] = [
   'SCRIPT_PHRASE',
   'URGENCY_MONEY',
   'ACCOUNT_INDICATOR',
+  'NEGATIVE_RATING',
 ];
 const CLAIM_ORDER: readonly AccountClaim[] = [
   'WITHDRAWAL_PENDING',
@@ -404,6 +409,7 @@ const POINTS: Partial<Record<ReasonCode, number>> = {
   SCRIPT_PHRASE: 2,
   URGENCY_MONEY: 2,
   ACCOUNT_INDICATOR: 1,
+  NEGATIVE_RATING: 2,
 };
 const ALWAYS_HIGH: ReadonlySet<ReasonCode> = new Set([
   'SECRET_REQUEST',
@@ -484,6 +490,14 @@ export function detectScam(input: GuardInput, ctx: GuardContext): GuardResult {
   if (codes.has('STAFF_CLAIM') && input.sender && !isVerified && !input.sender.hidden) {
     if (input.sender.isBot) add('ACCOUNT_INDICATOR', 'Sender is a bot account, not a person');
     else if (!input.sender.username) add('ACCOUNT_INDICATOR', 'Sender has no username');
+  }
+
+  // VERIFIED: @grammyjs/types manage.d.ts UserRating.level — "a negative level is likely reason for concern".
+  if (input.sender?.ratingLevel !== undefined && input.sender.ratingLevel < 0 && !isVerified) {
+    add(
+      'NEGATIVE_RATING',
+      `Sender has a negative Telegram Star rating (level ${input.sender.ratingLevel})`,
+    );
   }
 
   if (anyAffirmative(text, SECRET_PATTERNS)) {

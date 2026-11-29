@@ -9,6 +9,7 @@ import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import type { MessageOrigin } from 'grammy/types';
 import { setTrustedContact, upsertUser, type DB } from './db.ts';
 import { registerShield } from './shieldBot.ts';
+import { proStatusLine, registerStars } from './stars.ts';
 import { registerBusiness } from './businessBot.ts';
 import { officialCommand } from './officials.ts';
 import { detectScam } from './engines/guard.ts';
@@ -23,6 +24,7 @@ const HELP = [
   '/setup — open the Glayr setup app (pair, OKX demo key, SOS word)',
   '/pair 123456 — pair the code shown on your glasses',
   '/status — what Glayr is doing now',
+  '/pro — Glayr Pro subscription (Telegram Stars)',
   '',
   '1 · GLAYR Guard — scam messages, account claims, fake admins',
   'Got a suspicious DM? Forward it here. Glayr checks it and shows the result on your glasses.',
@@ -96,9 +98,28 @@ export function createBot(
   startMeet?: (amount: string, from: string, opts: MeetOptions) => Promise<string>,
 ): { bot: Bot; notifier: Notifier } {
   const bot = new Bot(token);
+  let widgetsWork = true;
   const notifier: Notifier = {
     async send(tgUserId, text) {
-      await bot.api.sendMessage(tgUserId, text);
+      const receipt = parseReceiptLine(text);
+      // VERIFIED: @grammyjs/types methods.d.ts sendMessage.protect_content — "Protects the contents of the sent
+      // message from forwarding and saving". Every message carrying a signed receipt is protected.
+      await bot.api.sendMessage(tgUserId, text, receipt ? { protect_content: true } : {});
+      if (!receipt || !widgetsWork) return;
+      // VERIFIED: @grammyjs/types methods.d.ts sendWidget(chat_id, html 1-32768 bytes, height 50-600, caption,
+      // protect_content); sendSharedWidget doc: "in the production environment, widgets can be sent only to
+      // private chats, and sent widgets automatically have protected content and therefore can't be forwarded".
+      try {
+        await bot.api.raw.sendWidget({
+          chat_id: tgUserId,
+          html: receiptWidgetHtml(receipt),
+          height: 120,
+          protect_content: true,
+        });
+      } catch (e) {
+        widgetsWork = false; // the text receipt above already went out (protected)
+        console.error('[glayr] receipt widget not sent:', (e as Error).message.slice(0, 120));
+      }
     },
     // VERIFIED: grammy core/api.d.ts sendDocument(chat_id, InputFile, { caption }); types.node.d.ts InputFile(Uint8Array, filename)
     async sendDocument(tgUserId, filename, content, caption) {
@@ -148,7 +169,7 @@ export function createBot(
         ? ''
         : `\nWear signal: SIMULATED (${runtime.sim.wearing ? 'on' : 'off'})`;
     await ctx.reply(
-      `Glasses show [${s.screen}${s.mock ? ' · MOCK' : ''}]:\n${s.lines.join('\n')}${sim}`,
+      `Glasses show [${s.screen}${s.mock ? ' · MOCK' : ''}]:\n${s.lines.join('\n')}${sim}\n${proStatusLine(db, ctx.from!.id, Date.now())}`,
     );
   });
 
@@ -316,7 +337,7 @@ export function createBot(
     if (deny) return void (await ctx.reply(deny));
     const text = ctx.message.text ?? ctx.message.caption ?? '';
     if (!text) return void (await ctx.reply('Glayr can only check text messages for now.'));
-    const sender = senderFromOrigin(ctx.message.forward_origin);
+    const sender = await withStarRating(ctx.api, senderFromOrigin(ctx.message.forward_origin));
     const reply = await runtime.handleForward(ctx.from.id, {
       text,
       chatId: String(ctx.chat.id),
@@ -337,6 +358,7 @@ export function createBot(
   });
 
   registerBusiness(bot, runtime, db);
+  registerStars(bot, db, Number(process.env.PRO_PRICE_STARS) || 250);
 
   registerShield(bot, {
     db,
@@ -381,4 +403,52 @@ export function parseMeetArgs(
     else return undefined;
   }
   return { amount: t[0]!, from: t[1]!, opts };
+}
+
+export interface ReceiptRef {
+  id: number;
+  sha: string;
+  verifyUrl: string;
+}
+
+/** Finds the signed-receipt line ReceiptStore.telegramLine adds to a message, if any. */
+export function parseReceiptLine(text: string): ReceiptRef | undefined {
+  const m = text.match(
+    /🧾 Receipt #(\d+) · SHA-256 ([0-9a-f]{6,64})… · Ed25519 signed · verify: (\S+)/,
+  );
+  return m ? { id: Number(m[1]), sha: m[2]!, verifyUrl: m[3]! } : undefined;
+}
+
+const esc = (s: string) =>
+  s.replace(
+    /[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!,
+  );
+
+/** Compact, self-contained receipt card (no scripts, no external resources). */
+export function receiptWidgetHtml(r: ReceiptRef): string {
+  return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0;font:14px/1.4 system-ui,sans-serif;background:#0d0f0e;color:#eef1ef}div{padding:12px 14px}b{color:#3ccf8e;letter-spacing:.12em}code{font:12px ui-monospace,monospace;color:#a0a9a3}</style><div><b>GLAYR RECEIPT #${r.id}</b><br>Ed25519 signed · tamper-evident<br><code>SHA-256 ${esc(r.sha)}…</code><br><code>${esc(r.verifyUrl.replace(/\?.*$/, ''))}</code></div>`;
+}
+
+/**
+ * Adds the sender's Telegram Star rating level when Telegram reports one.
+ * VERIFIED: @grammyjs/types manage.d.ts — ChatFullInfo (getChat) "For private chats, the rating of the user if
+ * any": UserRating { level, rating, … }. getChat can fail for users the bot has never met; then no rating.
+ * Capped at 1.5 s so it never delays the glasses alert much.
+ */
+export async function withStarRating(
+  api: { getChat(chatId: number): Promise<unknown> },
+  sender: GuardInput['sender'] | undefined,
+): Promise<GuardInput['sender'] | undefined> {
+  if (!sender?.userId) return sender;
+  try {
+    const chat = (await Promise.race([
+      api.getChat(sender.userId),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500)),
+    ])) as { rating?: { level?: number } };
+    const level = chat.rating?.level;
+    return typeof level === 'number' ? { ...sender, ratingLevel: level } : sender;
+  } catch {
+    return sender;
+  }
 }

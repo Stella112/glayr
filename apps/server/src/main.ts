@@ -594,6 +594,7 @@ bot
       'edited_business_message',
       'deleted_business_messages',
       'guest_message',
+      'pre_checkout_query',
     ],
   })
   .catch((e: unknown) => {

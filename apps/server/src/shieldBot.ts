@@ -6,8 +6,11 @@
  *   - getChatAdministrators(chat_id) → ChatMemberOwner | ChatMemberAdministrator, each with `user`.
  *   - getChatMember(chat_id, user_id) → `status` "creator" | "administrator" | …
  *   - banChatMember(chat_id, user_id); callback_data 1–64 bytes; answerCallbackQuery(id, { text }).
- * Warning the targeted member privately is not possible unless they started the bot, so Shield posts an admin
- * notice in the group instead.
+ *   - Ephemeral messages (@grammyjs/types methods.d.ts sendMessage.ephemeral_message_parameters;
+ *     message.d.ts EphemeralMessageParameters.receiver_user_id): shown in the group to that one member only; "not
+ *     guaranteed that the user will receive the message, especially if they are offline".
+ * The targeted member gets an ephemeral warning in the group; if Telegram refuses it, a private message (only works
+ * if they started the bot). The admin notice in the group is always posted.
  */
 import { InlineKeyboard, type Bot } from 'grammy';
 import type { User } from 'grammy/types';
@@ -197,8 +200,8 @@ export function registerShield(
           .text('Ignore', shieldCallback('ignore', ctx.chat.id, from.id)),
       },
     );
-    // Private warning to the targeted member (the person replied to or text-mentioned), where Telegram allows it:
-    // only users who started the bot can be messaged, so a refusal is expected and ignored.
+    // Private warning to the targeted member (the person replied to or text-mentioned): an ephemeral message in the
+    // group that only they see; if that is refused, a direct message (works only if they started the bot).
     const targets = new Map<number, true>();
     const replyTo = ctx.message.reply_to_message?.from;
     if (replyTo && !replyTo.is_bot && replyTo.id !== from.id) targets.set(replyTo.id, true);
@@ -208,13 +211,20 @@ export function registerShield(
     }
     const title = 'title' in ctx.chat ? ctx.chat.title : 'a group';
     for (const id of targets.keys()) {
-      await bot.api
-        .sendMessage(
-          id,
-          `🛡 Glayr Shield: a message aimed at you in ${title} looks like a scam (${r.risk}). Do not send funds, codes or recovery phrases. Real admins never DM first.`,
-        )
-        .then(() => audit(d.db, 'shield', 'TARGET_WARNED', { chat: ctx.chat.id }, d.now()))
-        .catch(() => undefined);
+      const warning = `🛡 Only you can see this: the message aimed at you in ${title} looks like a scam (${r.risk}). Do not send funds, codes or recovery phrases. Real admins never DM first.`;
+      const how = await bot.api
+        .sendMessage(ctx.chat.id, warning, {
+          ephemeral_message_parameters: { receiver_user_id: id },
+          reply_parameters: { message_id: ctx.message.message_id },
+        })
+        .then(() => 'ephemeral' as const)
+        .catch(() =>
+          bot.api
+            .sendMessage(id, warning)
+            .then(() => 'direct' as const)
+            .catch(() => undefined),
+        );
+      if (how) audit(d.db, 'shield', 'TARGET_WARNED', { chat: ctx.chat.id, how }, d.now());
     }
   });
 

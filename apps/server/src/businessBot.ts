@@ -11,6 +11,7 @@
  */
 import { InlineKeyboard, type Bot } from 'grammy';
 import type { Message } from 'grammy/types';
+import { withStarRating } from './bot.ts';
 import { audit, type DB } from './db.ts';
 import { detectScam } from './engines/guard.ts';
 import type { GlayrRuntime } from './runtime.ts';
@@ -80,7 +81,7 @@ export function registerBusiness(bot: Bot, runtime: GlayrRuntime, db: DB): void 
           'INSERT OR IGNORE INTO business_chats (connection_id, chat_id, first_seen) VALUES (?, ?, ?)',
         )
         .run(connectionId, m.chat.id, Date.now()).changes > 0;
-    const sender = senderOf(m);
+    const sender = await withStarRating(bot.api, senderOf(m));
     const reply = await runtime.handleForward(conn.u, {
       text,
       chatId: String(m.chat.id),
