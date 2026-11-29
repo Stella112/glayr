@@ -962,6 +962,43 @@ describe('SOS location', () => {
   });
 });
 
+describe('Truth reads the exchange the message claims to be from', () => {
+  const bybit = {
+    label: 'Bybit testnet',
+    checkReady: async () => ({ ok: true as const }),
+    balances: async () => [{ ccy: 'USDT', availBal: '50', eq: '50' }],
+    listPending: async () => [],
+    positions: async () => ({ open: 0 }),
+  };
+  const use = () => {
+    (rt as unknown as { d: { truthByBrand: Record<string, typeof bybit> } }).d.truthByBrand = {
+      Bybit: bybit,
+    };
+  };
+
+  it('a fake Bybit message is checked against the Bybit testnet account', async () => {
+    pairedSession();
+    use();
+    const reply = await rt.handleForward(OWNER, {
+      text: 'Hello, this is Bybit Support. A withdrawal of 2,450 USDT from your account is pending. Reply now.',
+      chatId: 'b1',
+      messageId: 'b1',
+    });
+    expect(reply).toContain('Glayr checked Bybit testnet:');
+  });
+
+  it('other brands keep using the default exchange (OKX demo)', async () => {
+    pairedSession();
+    use();
+    const reply = await rt.handleForward(OWNER, {
+      text: 'Hello, this is OKX Support. A withdrawal of 2,450 USDT from your account is pending. Reply now.',
+      chatId: 'o1',
+      messageId: 'o1',
+    });
+    expect(reply).toContain('Glayr checked OKX demo:');
+  });
+});
+
 describe('AI reading (Fortytwo) is a suggestion only', () => {
   const MSG = {
     text: 'Hello, OKX support here. Send me your seed phrase so we can help, your account has a problem.',

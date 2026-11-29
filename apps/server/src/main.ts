@@ -15,6 +15,7 @@ import {
   OkxDemoAdapter,
   BinanceDemoAdapter,
   FortytwoReader,
+  BybitTestnetAdapter,
   PaystackTestAdapter,
   BscTestnetReader,
   fetchFedFeed,
@@ -152,6 +153,17 @@ const runtime = new GlayrRuntime({
   sendToGlasses: makeGlassesSender(sockets),
   trade,
   truthSource: okx,
+  // Bybit testnet reads (read-only) answer claims made in Bybit's name, when a testnet key is set.
+  ...(env.BYBIT_TESTNET_API_KEY && env.BYBIT_TESTNET_API_SECRET
+    ? {
+        truthByBrand: {
+          Bybit: new BybitTestnetAdapter({
+            apiKey: env.BYBIT_TESTNET_API_KEY,
+            secret: env.BYBIT_TESTNET_API_SECRET,
+          }),
+        },
+      }
+    : {}),
   placeOrder: (side, px, sz) => tradeEx.placeLimit(side, px, sz),
   lastPrice: () => tradeEx.lastPrice(),
   sendBusinessReply: (connectionId, chatId, text) =>
@@ -193,6 +205,9 @@ const runtime = new GlayrRuntime({
 });
 console.log(
   `[glayr] AI reader: ${env.FORTYTWO_API_KEY ? 'Fortytwo (suggestions only)' : 'off (no FORTYTWO_API_KEY)'}`,
+);
+console.log(
+  `[glayr] Bybit testnet reads: ${env.BYBIT_TESTNET_API_KEY ? 'on (Truth for claims made in Bybit’s name)' : 'off (no BYBIT_TESTNET_API_KEY)'}`,
 );
 
 // Trading safety policy from the Mini App, kept in a settings table and applied live.

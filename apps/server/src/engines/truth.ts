@@ -247,7 +247,12 @@ export async function checkClaims(
   const failed = out.some((c) => c.result === 'CHECK_FAILED');
 
   const withStatus: TruthReport['claims'] = out.map((c) => {
-    if (c.result === 'CHECK_FAILED' && previous && now - previous.checkedAt <= maxStaleMs) {
+    if (
+      c.result === 'CHECK_FAILED' &&
+      previous &&
+      previous.exchange === src.label && // never answer one exchange's claim with another's data
+      now - previous.checkedAt <= maxStaleMs
+    ) {
       const old = previous.claims.find((p) => p.claim === c.claim && p.status !== 'STALE');
       if (old) {
         const mins = Math.max(1, Math.round((now - old.evidenceAt) / 60_000));

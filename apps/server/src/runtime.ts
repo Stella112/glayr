@@ -125,6 +125,8 @@ export interface RuntimeDeps {
   sendToGlasses: (sessionId: string, msg: ServerToGlasses) => void;
   trade: TradeEngine;
   truthSource: TruthSource;
+  /** Extra Truth sources by the brand a message claims (e.g. Bybit testnet). Default: truthSource. */
+  truthByBrand?: Readonly<Record<string, TruthSource>>;
   wallet: WalletHistoryAdapter;
   guardCtx: GuardContext;
   p2p?: BybitP2PMockAdapter;
@@ -1059,7 +1061,7 @@ export class GlayrRuntime {
     if (!a || a.guard.accountClaims.length === 0) return 'Nothing to check again.';
     const truth = await checkClaims(
       a.guard.accountClaims,
-      this.d.truthSource,
+      this.truthSourceFor(a.guard.brand),
       this.d.wallet,
       this.d.now(),
       this.lastTruth,
@@ -1178,7 +1180,7 @@ export class GlayrRuntime {
     if (guard.accountClaims.length > 0) {
       truth = await checkClaims(
         guard.accountClaims,
-        this.d.truthSource,
+        this.truthSourceFor(guard.brand),
         this.d.wallet,
         now,
         this.lastTruth,
@@ -1257,6 +1259,7 @@ export class GlayrRuntime {
         guard.accountClaims,
         msg.messageId,
         evidenceId,
+        guard.brand,
       );
     return this.signed(lines.join('\n'), 'verdict', {
       evidence: evidenceId,
@@ -1279,6 +1282,11 @@ export class GlayrRuntime {
     });
   }
 
+  /** The exchange a claim is checked against: the claimed brand's account if connected, else the default. */
+  private truthSourceFor(brand: string | undefined): TruthSource {
+    return (brand && this.d.truthByBrand?.[brand]) || this.d.truthSource;
+  }
+
   /** The latest AI follow-up (tests await it). */
   aiFollowUp: Promise<void> | undefined;
 
@@ -1292,6 +1300,7 @@ export class GlayrRuntime {
     ruleClaims: readonly AccountClaim[],
     messageId: string,
     evidenceId: number,
+    brand?: string,
   ): Promise<void> {
     let added: AccountClaim[];
     try {
@@ -1313,7 +1322,13 @@ export class GlayrRuntime {
     }
     if (added.length === 0) return;
     const now = this.d.now();
-    const truth = await checkClaims(added, this.d.truthSource, this.d.wallet, now, this.lastTruth);
+    const truth = await checkClaims(
+      added,
+      this.truthSourceFor(brand),
+      this.d.wallet,
+      now,
+      this.lastTruth,
+    );
     saveVerdict(this.d.db, 'truth', messageId, truth.verdict, truth.claims, now);
     const lines = [
       `🤖 AI reading (suggestion only) for evidence #${evidenceId}: the message also claims ${added.map((c) => c.toLowerCase().replace(/_/g, ' ')).join(', ')}.`,

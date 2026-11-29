@@ -160,6 +160,7 @@ bash scripts/demo/step2-trade.sh       # glasses on → ARMED, 2 OKX demo orders
 | Truth: withdrawal/deposit history     | **MOCK** (wallet history is mainnet-only on OKX)                                                           |
 | Release: payment                      | **Real** Paystack test-mode payment, verified with Paystack                                                |
 | Release: payer name                   | **MOCK** (Paystack customer record, standing in for the bank sender name that only DVA transfers carry)    |
+| Truth: Bybit testnet account          | **Real** read-only Bybit testnet reads when a testnet key is set; used for claims made in Bybit's name     |
 | Release: P2P order + release          | **MOCK** (Bybit P2P needs General Advertiser status and has no testnet; field names copied from the docs)  |
 | Watch lists                           | **Real** public lists, fetched daily                                                                       |
 | Watch: OKX announcements, maintenance | **Real** OKX public API (`support/announcements`, `system/status`), every 30 min                           |

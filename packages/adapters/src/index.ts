@@ -7,3 +7,4 @@ export * from './deepgram.ts';
 export * from './fed.ts';
 export * from './binance.ts';
 export * from './fortytwo.ts';
+export * from './bybit.ts';
