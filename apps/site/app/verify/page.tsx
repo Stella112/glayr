@@ -30,39 +30,48 @@ export default async function Verify({
   const { id = '', sig = '' } = await searchParams;
   const result = id ? await check(id, sig.trim()) : undefined;
   return (
-    <>
+    <main className="page">
+      <span className="pill">
+        <span className="dot" /> Proof receipts
+      </span>
       <h1>Verify a receipt</h1>
       <p className="lead">
         Paste the receipt number and signature from a GLAYR Telegram receipt. A receipt that was
         changed after signing fails.
       </p>
-      <form method="get">
+      <form method="get" className="form">
         <input
           name="id"
           placeholder="Receipt number"
+          aria-label="Receipt number"
           defaultValue={id}
           inputMode="numeric"
           required
         />
-        <input name="sig" placeholder="Signature (from the verify link)" defaultValue={sig} />
-        <button type="submit">Verify</button>
+        <input
+          name="sig"
+          placeholder="Signature (from the verify link)"
+          aria-label="Signature"
+          defaultValue={sig}
+        />
+        <button type="submit" className="btn btn-dark">
+          Verify
+        </button>
       </form>
       {result && (
-        <>
-          <p className={result.valid ? 'ok' : 'err'}>
-            <strong>
-              {result.valid ? '✓ Valid: signed by GLAYR and unchanged.' : '✗ Not valid.'}
-            </strong>{' '}
-            {result.reason ?? ''}
-          </p>
+        <div className={`result ${result.valid ? 'ok' : 'bad'}`}>
+          <strong>
+            {result.valid ? '✓ Valid: signed by GLAYR and unchanged.' : '✗ Not valid.'}
+          </strong>{' '}
+          {result.reason ?? ''}
           {result.valid && <pre>{JSON.stringify(result, null, 2)}</pre>}
-        </>
+        </div>
       )}
       <p className="muted">
         Check it yourself: the Ed25519 public key is at{' '}
         <a href={`${API}/receipts/public-key`}>{API}/receipts/public-key</a>. Receipts carry masked
         data only.
       </p>
-    </>
+    </main>
   );
 }
