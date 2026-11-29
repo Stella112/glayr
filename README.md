@@ -51,10 +51,19 @@ Every money action passes two checks: **Presence** (the user is really there: gl
 
 - **Chat Automation needs Telegram Premium**, which the test account does not have, so the demo forwards messages
   instead; the business-bot path is built and unit-tested, and the detector is the same either way.
-- **Shield warns targeted members only if they have started the bot** (Telegram rule); otherwise admins are told.
+- **Shield's private warning** is an ephemeral message in the group that only the targeted member sees; Telegram
+  does not guarantee delivery (e.g. offline members), so a direct message (if they started the bot) is the fallback.
 - **Truth's deposit/withdrawal history is MOCK** (not available on demo accounts). **Bybit P2P is MOCK** (no testnet).
-- **Two-key ring+temple confirm** is not built: the simulator does not report which button was pressed; large orders
-  use a deliberate 1.5 s hold instead. Voice can only **disarm or kill** (wearer's voice); it never places orders.
+- **Two-key confirm** (ring hold + temple hold within 3 s) uses the SDK's long-press source; the simulator does not
+  report it, so the dev panel's press-source toggle (**SIMULATED SIGNAL**) stands in. An unknown source never counts.
+- **Voice** works only in the wearer's own voice: "Glayr buy 0.001 at 45000" (same path as `/order`, big orders still
+  need two keys), "Glayr disarm / kill". It needs a Deepgram key.
+- **Receipts are protected messages** (`protect_content`: no forwarding or saving; confirmed live). Telegram refused
+  the receipt **widget** for this bot (`INPUT_MEDIA_WIDGET_NOT_ALLOWED`), so the protected text receipt is used.
+- **Glayr Pro (Telegram Stars)**: `/pro` makes a real 30-day Stars subscription invoice. Stars are real money, so it
+  was not paid during the hackathon; Pro unlocks nothing extra yet.
+- **Binance announcements** are not read: Binance's announcement feed is only on its live API host, which the
+  testnet-only safety guard refuses.
 - **Event reacts to what it hears**; a scheduled economic calendar would need a verified public calendar API.
 - **Meet's spoken price check** covers BTC (the market Glayr reads from a verified source).
 - **AI never decides**: Fortytwo (optional) only suggests which claims to check; every verdict comes from fixed rules
@@ -146,30 +155,34 @@ bash scripts/demo/step2-trade.sh       # glasses on → ARMED, 2 OKX demo orders
 
 ## What is real vs mocked
 
-| Part                                  | Status                                                                                                     |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| OKX demo trading, `cancel-all-after`  | **Real** (OKX demo account; verified: glasses off → 0 open orders; server killed → OKX cancelled in ~60 s) |
-| Binance USDⓈ-M demo futures           | **Real** demo countdown (readiness, arm, disarm checked live); selectable with `TRADE_EXCHANGE=binance`    |
-| Telegram bot, forwards, Mini App      | **Real** (Bot API 10.5)                                                                                    |
-| Guard detector                        | **Real**, deterministic; 20+ labelled synthetic samples. Fortytwo AI only suggests claims (optional)       |
-| Chat Automation (business bot)        | Built + unit-tested; **not shown live** (needs Telegram Premium)                                           |
-| Meet: exchange credit                 | **MOCK** when paid to the exchange deposit address; "not applicable" for a personal wallet                 |
-| Supabase record                       | **Real** PostgREST upserts when configured; off without keys                                               |
-| Public site (glayr.xyz)               | **Real** Next.js; the verifier asks the Glayr server and links the Ed25519 public key                      |
-| Truth: orders, positions, balances    | **Real** OKX demo reads                                                                                    |
-| Truth: withdrawal/deposit history     | **MOCK** (wallet history is mainnet-only on OKX)                                                           |
-| Release: payment                      | **Real** Paystack test-mode payment, verified with Paystack                                                |
-| Release: payer name                   | **MOCK** (Paystack customer record, standing in for the bank sender name that only DVA transfers carry)    |
-| Truth: Bybit testnet account          | **Real** read-only Bybit testnet reads when a testnet key is set; used for claims made in Bybit's name     |
-| Release: P2P order + release          | **MOCK** (Bybit P2P needs General Advertiser status and has no testnet; field names copied from the docs)  |
-| Watch lists                           | **Real** public lists, fetched daily                                                                       |
-| Watch: OKX announcements, maintenance | **Real** OKX public API (`support/announcements`, `system/status`), every 30 min                           |
-| Meet: tUSDT on BSC testnet            | **Real** tUSDT `0x02632ada…f920f7` on BSC testnet; live 25 tUSDT payment → final, right sender, receipt    |
-| Voice (SOS word, Event, Record)       | **Real** Deepgram Nova-3 streaming when `DEEPGRAM_API_KEY` is set; mic stays off without it                |
-| SOS location                          | **Real** `getAppLocation` from the Even app; the simulator may report none ("not available")               |
-| Shield                                | **Real** Bot API calls                                                                                     |
-| Receipts                              | **Real** SHA-256 + Ed25519 (public key at `/receipts/public-key`) + HMAC-SHA256                            |
-| Glasses on/off, speaker, press source | **SIMULATED SIGNAL** (the simulator does not emit them)                                                    |
+| Part                                  | Status                                                                                                      |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| OKX demo trading, `cancel-all-after`  | **Real** (OKX demo account; verified: glasses off → 0 open orders; server killed → OKX cancelled in ~60 s)  |
+| Binance USDⓈ-M demo futures           | **Real** demo countdown (readiness, arm, disarm checked live); selectable with `TRADE_EXCHANGE=binance`     |
+| Telegram bot, forwards, Mini App      | **Real** (Bot API 10.5)                                                                                     |
+| Guard detector                        | **Real**, deterministic; 20+ labelled synthetic samples. Fortytwo AI only suggests claims (optional)        |
+| Chat Automation (business bot)        | Built + unit-tested; **not shown live** (needs Telegram Premium)                                            |
+| Meet: exchange credit                 | **MOCK** when paid to the exchange deposit address; "not applicable" for a personal wallet                  |
+| Supabase record                       | **Real** PostgREST upserts when configured; off without keys                                                |
+| Public site (glayr.xyz)               | **Real** Next.js; the verifier asks the Glayr server and links the Ed25519 public key                       |
+| Truth: orders, positions, balances    | **Real** OKX demo reads                                                                                     |
+| Truth: withdrawal/deposit history     | **MOCK** (wallet history is mainnet-only on OKX)                                                            |
+| Release: payment                      | **Real** Paystack test-mode payment, verified with Paystack                                                 |
+| Release: payer name                   | **MOCK** (Paystack customer record, standing in for the bank sender name that only DVA transfers carry)     |
+| Truth: Bybit testnet account          | **Real** read-only Bybit testnet reads when a testnet key is set; used for claims made in Bybit's name      |
+| Truth: Binance demo futures account   | **Real** read-only balance, open orders and positions for claims made in Binance's name                     |
+| Trade: tighten stops on take-off      | **Real** OKX `amend-algos` (verified live on demo); 2% from the price by default                            |
+| Guard: Telegram Star rating           | **Real** `getChat` rating level when Telegram reports one (negative = signal)                               |
+| Glayr Pro                             | **Real** Stars subscription invoice; **not paid** during the hackathon (Stars are real money)               |
+| Release: P2P order + release          | **MOCK** (Bybit P2P needs General Advertiser status and has no testnet; field names copied from the docs)   |
+| Watch lists                           | **Real** public lists, fetched daily                                                                        |
+| Watch: OKX announcements, maintenance | **Real** OKX public API (`support/announcements`, `system/status`), every 30 min                            |
+| Meet: tUSDT on BSC testnet            | **Real** tUSDT `0x02632ada…f920f7` on BSC testnet; live 25 tUSDT payment → final, right sender, receipt     |
+| Voice (SOS word, Event, Record)       | **Real** Deepgram Nova-3 streaming when `DEEPGRAM_API_KEY` is set; mic stays off without it                 |
+| SOS location                          | **Real** `getAppLocation` from the Even app; the simulator may report none ("not available")                |
+| Shield                                | **Real** Bot API calls                                                                                      |
+| Receipts                              | **Real** SHA-256 + Ed25519 (public key at `/receipts/public-key`) + HMAC-SHA256; sent as protected messages |
+| Glasses on/off, speaker, press source | **SIMULATED SIGNAL** (the simulator does not emit them)                                                     |
 
 Every mocked step shows a `MOCK` tag on the glasses and in Telegram.
 
