@@ -12,7 +12,9 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '../..');
-const S = 'http://127.0.0.1:8787';
+// The server's private dev endpoints: local server, or the VPS through an SSH tunnel
+// (GLAYR_SERVER=http://127.0.0.1:8788 with `ssh -L 8788:127.0.0.1:8830 …`).
+const S = process.env.GLAYR_SERVER ?? 'http://127.0.0.1:8787';
 const SIM = `http://127.0.0.1:${process.env.SIM_PORT ?? 9898}`;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const post = async (path, body = {}) =>
