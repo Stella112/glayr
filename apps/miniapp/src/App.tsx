@@ -204,7 +204,11 @@ export function App() {
           Use a <b>demo trading</b> key with <b>Read</b> and <b>Trade</b> only. Glayr checks the key
           with OKX and refuses any key that can withdraw.
         </p>
-        {me?.okxKey && <p className="ok">Saved · permissions: {me.okxKey.perms.join(', ')}</p>}
+        {me?.okxKey && (
+          <p className="ok">
+            Saved · permissions: {me.okxKey.perms.join(', ')} · withdrawals disabled
+          </p>
+        )}
         <form
           className="stack"
           onSubmit={(e: FormEvent) => {

@@ -65,7 +65,35 @@ export class BinanceDemoAdapter {
     assertAllowedUrl(this.host, 'binance');
   }
 
+  /** Binance server time minus local time (ms); set after a -1021 "timestamp outside recvWindow". */
+  private clockOffsetMs = 0;
+
+  /** VERIFIED: fixtures/binance/probe.json — GET /fapi/v1/time → {serverTime}. */
+  private async syncClock(): Promise<void> {
+    const t0 = this.now();
+    const res = await this.fetchImpl(assertAllowedUrl(`${this.host}/fapi/v1/time`, 'binance'));
+    const { serverTime } = (await res.json()) as { serverTime?: number };
+    if (typeof serverTime === 'number') this.clockOffsetMs = serverTime - (t0 + this.now()) / 2;
+  }
+
   private async signed<T>(
+    method: 'GET' | 'POST' | 'DELETE',
+    path: string,
+    params: Record<string, string>,
+    retried = false,
+  ): Promise<T> {
+    try {
+      return await this.signedOnce<T>(method, path, params);
+    } catch (e) {
+      if (!retried && e instanceof BinanceError && e.code === -1021) {
+        await this.syncClock();
+        return this.signed<T>(method, path, params, true);
+      }
+      throw e;
+    }
+  }
+
+  private async signedOnce<T>(
     method: 'GET' | 'POST' | 'DELETE',
     path: string,
     params: Record<string, string>,
@@ -73,7 +101,7 @@ export class BinanceDemoAdapter {
     const qs = new URLSearchParams({
       ...params,
       recvWindow: '5000',
-      timestamp: String(this.now()),
+      timestamp: String(Math.round(this.now() + this.clockOffsetMs)),
     });
     qs.append('signature', binanceSign(this.creds.secret, qs.toString()));
     const url = assertAllowedUrl(`${this.host}${path}?${qs}`, 'binance');
@@ -155,12 +183,51 @@ export class BinanceDemoAdapter {
     return Number.isFinite(n) ? n : undefined;
   }
 
+  // ── Truth reads (read-only) ────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * VERIFIED: .../account/rest-api/Futures-Account-Balance-V3 — GET /fapi/v3/balance (signed) → array of
+   * {asset, balance, crossWalletBalance, availableBalance, …}.
+   */
+  async balances(): Promise<Array<{ ccy: string; availBal: string; eq: string }>> {
+    const rows = await this.signed<
+      Array<{ asset: string; balance?: string; availableBalance?: string }>
+    >('GET', '/fapi/v3/balance', {});
+    return rows.map((r) => ({
+      ccy: r.asset,
+      availBal: r.availableBalance ?? '0',
+      eq: r.balance ?? '0',
+    }));
+  }
+
+  /** Open orders on the configured symbol (Truth: "is there a pending order?"). */
+  async listPending(): Promise<unknown[]> {
+    return this.listOpen();
+  }
+
+  /**
+   * Open positions. VERIFIED: account docs — GET /fapi/v3/account: "positions of all symbols user had position/
+   * open orders are returned", each with positionAmt. A non-zero positionAmt is an open position.
+   */
+  async positions(): Promise<{ open: number }> {
+    const acct = await this.signed<{ positions?: Array<{ positionAmt?: string }> }>(
+      'GET',
+      '/fapi/v3/account',
+      {},
+    );
+    return { open: (acct.positions ?? []).filter((p) => Number(p.positionAmt) !== 0).length };
+  }
+
   async snapshot(): Promise<{ openOrders: number; positionsOpen: number; price?: number }> {
-    const [open, price] = await Promise.all([
+    const [open, price, pos] = await Promise.all([
       this.listOpen(),
       this.lastPrice().catch(() => undefined),
+      this.positions().catch(() => undefined),
     ]);
-    // Positions are not read on Binance (positionRisk is not verified): reported as 0.
-    return { openOrders: open.length, positionsOpen: 0, ...(price !== undefined ? { price } : {}) };
+    return {
+      openOrders: open.length,
+      positionsOpen: pos?.open ?? 0,
+      ...(price !== undefined ? { price } : {}),
+    };
   }
 }

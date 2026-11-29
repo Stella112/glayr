@@ -157,17 +157,26 @@ const runtime = new GlayrRuntime({
   sendToGlasses: makeGlassesSender(sockets),
   trade,
   truthSource: okx,
-  // Bybit testnet reads (read-only) answer claims made in Bybit's name, when a testnet key is set.
-  ...(env.BYBIT_TESTNET_API_KEY && env.BYBIT_TESTNET_API_SECRET
-    ? {
-        truthByBrand: {
+  // Claims made in an exchange's name are checked against that exchange's test account when connected
+  // (read-only calls): Bybit testnet, Binance demo futures. Everything else: OKX demo.
+  truthByBrand: {
+    ...(env.BYBIT_TESTNET_API_KEY && env.BYBIT_TESTNET_API_SECRET
+      ? {
           Bybit: new BybitTestnetAdapter({
             apiKey: env.BYBIT_TESTNET_API_KEY,
             secret: env.BYBIT_TESTNET_API_SECRET,
           }),
-        },
-      }
-    : {}),
+        }
+      : {}),
+    ...(env.BINANCE_DEMO_API_KEY && env.BINANCE_DEMO_API_SECRET
+      ? {
+          Binance: new BinanceDemoAdapter({
+            apiKey: env.BINANCE_DEMO_API_KEY,
+            secret: env.BINANCE_DEMO_API_SECRET,
+          }),
+        }
+      : {}),
+  },
   placeOrder: (side, px, sz) => tradeEx.placeLimit(side, px, sz),
   lastPrice: () => tradeEx.lastPrice(),
   sendBusinessReply: (connectionId, chatId, text) =>

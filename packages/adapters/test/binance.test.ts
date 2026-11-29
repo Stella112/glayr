@@ -64,6 +64,43 @@ describe('BinanceDemoAdapter', () => {
     expect(r).toMatchObject({ ok: false, reason: 'KEYS_INVALID' });
   });
 
+  it('Truth reads: balances (v3), open orders, positions from the account', async () => {
+    const { f, calls } = fakeFetch({
+      'GET /fapi/v3/balance': [{ asset: 'USDT', balance: '100', availableBalance: '90' }],
+      'GET /fapi/v1/openOrders': [{ orderId: 1 }],
+      'GET /fapi/v3/account': { positions: [{ positionAmt: '0.01' }, { positionAmt: '0' }] },
+    });
+    const a = new BinanceDemoAdapter(creds, { fetch: f });
+    expect(await a.balances()).toEqual([{ ccy: 'USDT', availBal: '90', eq: '100' }]);
+    expect(await a.listPending()).toHaveLength(1);
+    expect(await a.positions()).toEqual({ open: 1 });
+    expect(calls.every((c) => c.url.searchParams.has('signature'))).toBe(true);
+  });
+
+  it('a -1021 clock error syncs to Binance server time and retries once', async () => {
+    let first = true;
+    const calls: URL[] = [];
+    const f = (async (input: URL | string) => {
+      const url = new URL(String(input));
+      calls.push(url);
+      if (url.pathname === '/fapi/v1/time')
+        return new Response(JSON.stringify({ serverTime: 5000 }));
+      if (first) {
+        first = false;
+        return new Response(JSON.stringify({ code: -1021, msg: 'Timestamp outside recvWindow' }));
+      }
+      return new Response(JSON.stringify([]));
+    }) as typeof fetch;
+    const a = new BinanceDemoAdapter(creds, { fetch: f, now: () => 7000 });
+    expect(await a.listPending()).toEqual([]);
+    expect(calls.map((u) => u.pathname)).toEqual([
+      '/fapi/v1/openOrders',
+      '/fapi/v1/time',
+      '/fapi/v1/openOrders',
+    ]);
+    expect(calls[2]!.searchParams.get('timestamp')).toBe('5000');
+  });
+
   it('refuses the live futures host', () => {
     expect(() => new BinanceDemoAdapter(creds, { host: 'https://fapi.binance.com' })).toThrow();
   });

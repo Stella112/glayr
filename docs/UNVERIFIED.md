@@ -38,7 +38,7 @@ to "Verified".
 | Bybit P2P paths (all POST): `/v5/p2p/order/pending/simplifyList`, `/v5/p2p/order/info`, `/v5/p2p/order/finish`; status 20 = waiting for seller release                                                                                                                                                                                                                                                                                                                                                                                            | `fixtures/bybit-p2p/schema.json` (from official docs)                             | 2026-11-27 |
 
 | Binance demo countdownTime above 10000 ms (CLAUDE.md mentions 120000) | Binance Trade window capped at 10 s | live call | not tested; adapter refuses >10 s |
-| Binance futures positions (positionRisk) | Binance snapshot reports positionsOpen 0 | Binance docs + live call | not read |
+| Binance futures positions: read from GET /fapi/v3/account positions[].positionAmt (positionRisk page not fetched) | Truth + Trade snapshot | Binance docs + live call (fixtures/binance/truth-reads.json) | done |
 | Fortytwo chat completions with a strict JSON schema: verified live 2026-11-29 (synthetic message; 2 claims; ~5 s) | AI reader | live call | done; runs after the alert so it never delays it |
 | Bybit testnet live reads (no BYBIT_TESTNET_API_KEY in .env yet) | Truth for Bybit claims | live call | run scripts/probe/bybit-testnet.mts once the key is in .env |
 | Bybit deposit/withdrawal records on testnet (docs: not stated; deposit page 404) | Truth wallet history | Bybit docs | stays MOCK |

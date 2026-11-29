@@ -1,0 +1,17 @@
+{
+  "probedAt": "2026-11-29T13:58:24.291Z",
+  "balanceAssets": [
+    "FDUSD",
+    "U",
+    "BNB",
+    "ETH",
+    "BTC",
+    "USDT",
+    "USD1",
+    "USDC"
+  ],
+  "openOrders": 0,
+  "positions": {
+    "open": 0
+  }
+}
