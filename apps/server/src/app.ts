@@ -174,6 +174,8 @@ export async function buildApp(o: AppOptions): Promise<FastifyInstance> {
       sim: o.runtime.sim,
       screen: o.runtime.currentScreen(),
       owner: Boolean(o.runtime.owner()),
+      // Voice diagnostics (counts only; transcripts are never stored or shown).
+      voice: o.runtime.voiceStats(),
     }));
     app.post('/dev/state', async (req) => {
       const b = JSON.parse((req.body as Buffer).toString('utf8') || '{}') as Record<

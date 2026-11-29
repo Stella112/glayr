@@ -642,8 +642,34 @@ export class GlayrRuntime {
    * One PCM frame from paired glasses. The SDK's speaker role is used when known; in the simulator it is always
    * "unknown", so the dev panel's SIMULATED speaker signal stands in. Audio is streamed, never stored.
    */
+  /** Voice diagnostics for the dev panel: counts only, never transcript text. */
+  private voiceCounts = { frames: 0, framesDropped: 0, transcripts: 0, lastFrameAt: 0 };
+  voiceStats(): {
+    micWanted: boolean;
+    sttConfigured: boolean;
+    frames: number;
+    framesDropped: number;
+    transcripts: number;
+    lastFrameAgoS: number | null;
+  } {
+    const c = this.voiceCounts;
+    return {
+      micWanted: this.micWanted(),
+      sttConfigured: Boolean(this.d.stt),
+      frames: c.frames,
+      framesDropped: c.framesDropped,
+      transcripts: c.transcripts,
+      lastFrameAgoS: c.lastFrameAt ? Math.round((this.d.now() - c.lastFrameAt) / 1000) : null,
+    };
+  }
+
   audio(sessionId: string, role: SpeakerRole, pcm: Uint8Array): void {
-    if (!this.d.stt || !this.sessions.get(sessionId)?.tgUserId) return;
+    this.voiceCounts.lastFrameAt = this.d.now();
+    if (!this.d.stt || !this.sessions.get(sessionId)?.tgUserId) {
+      this.voiceCounts.framesDropped++;
+      return;
+    }
+    this.voiceCounts.frames++;
     const effective = role !== 'unknown' ? role : this.sim.speaker;
     this.roles[effective]++;
     if (!this.stt) {
@@ -658,6 +684,7 @@ export class GlayrRuntime {
 
   /** A final transcript. It is checked for the code word and then dropped: never logged or stored. */
   async onTranscript(text: string): Promise<void> {
+    this.voiceCounts.transcripts++;
     const roles = this.roles;
     this.roles = { self: 0, other: 0, unknown: 0 };
     if (this.ownerTgId === undefined) return;
