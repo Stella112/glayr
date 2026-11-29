@@ -6,14 +6,16 @@ FPS = 30
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FR = os.path.join(ROOT, "frames")
 PREVIEW = "--preview" in sys.argv  # a few stills only
+ONLY = next((a.split("=")[1] for a in sys.argv if a.startswith("--only=")), None)  # re-render one scene's frames
 
 
 async def main():
     durs = json.load(open(os.path.join(ROOT, "assets", "vo-durations.json")))
     script = json.load(open(os.path.join(ROOT, "script.json"), encoding="utf-8"))["scenes"]
     tx = json.load(open(os.path.join(ROOT, "assets", "tx-meet.json")))
-    shutil.rmtree(FR, ignore_errors=True)
-    os.makedirs(FR)
+    if not ONLY:
+        shutil.rmtree(FR, ignore_errors=True)
+        os.makedirs(FR)
     async with async_playwright() as p:
         b = await p.chromium.launch(channel="chrome", args=["--autoplay-policy=no-user-gesture-required", "--allow-file-access-from-files"])
         pg = await b.new_page(viewport={"width": 1920, "height": 1080})
@@ -34,7 +36,12 @@ async def main():
             await b.close()
             return
         n = int(total * FPS)
-        for i in range(n):
+        rng = range(n)
+        if ONLY:
+            sc = next(x for x in info["scenes"] if x["id"] == ONLY)
+            rng = range(max(0, int((sc["start"] - 0.5) * FPS)), min(n, int((sc["start"] + sc["dur"] + 0.6) * FPS)))
+            print("re-rendering", ONLY, "frames", rng.start, "to", rng.stop)
+        for i in rng:
             await pg.evaluate(f"window.__seek({i / FPS})")
             await pg.screenshot(path=os.path.join(FR, f"f{i:05d}.jpg"), type="jpeg", quality=90)
             if i % 300 == 0:
