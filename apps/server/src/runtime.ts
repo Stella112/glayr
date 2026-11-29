@@ -161,6 +161,8 @@ export interface RuntimeDeps {
   publicBaseUrl?: string;
   /** P1-4 voice: opens a speech-to-text stream that reports final transcripts. */
   stt?: (onFinal: (text: string) => void) => SttStream;
+  /** TEMPORARY test aid: keep the last 5 transcripts in memory for the private dev panel (VOICE_DEBUG=1). */
+  voiceDebug?: boolean;
   /** Optional AI reader (Fortytwo): suggests account claims in a flagged message. Never decides anything. */
   ai?: { readClaims(maskedText: string): Promise<string[]> };
 }
@@ -644,6 +646,8 @@ export class GlayrRuntime {
    */
   /** Voice diagnostics for the dev panel: counts only, never transcript text. */
   private wakeHeardAt = 0;
+  /** VOICE_DEBUG only: last transcripts, memory only, never logged or stored. */
+  private debugTranscripts: string[] = [];
   /** The first half of a voice order split by speech-to-text (memory only, a few seconds). */
   private orderPartial: { text: string; at: number } | undefined;
   private voiceCounts = {
@@ -661,6 +665,7 @@ export class GlayrRuntime {
     transcripts: number;
     lastFrameAgoS: number | null;
     lastHeard: { wake: boolean; command: boolean } | null;
+    debugTranscripts?: string[];
   } {
     const c = this.voiceCounts;
     return {
@@ -671,6 +676,7 @@ export class GlayrRuntime {
       transcripts: c.transcripts,
       lastFrameAgoS: c.lastFrameAt ? Math.round((this.d.now() - c.lastFrameAt) / 1000) : null,
       lastHeard: c.last ?? null,
+      ...(this.d.voiceDebug ? { debugTranscripts: [...this.debugTranscripts] } : {}),
     };
   }
 
@@ -697,6 +703,7 @@ export class GlayrRuntime {
   async onTranscript(text: string): Promise<void> {
     this.voiceCounts.transcripts++;
     this.voiceCounts.last = voiceShape(text);
+    if (this.d.voiceDebug) this.debugTranscripts = [...this.debugTranscripts, text].slice(-5);
     const roles = this.roles;
     this.roles = { self: 0, other: 0, unknown: 0 };
     if (this.ownerTgId === undefined) return;

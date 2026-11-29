@@ -206,6 +206,8 @@ const runtime = new GlayrRuntime({
           }),
       }
     : {}),
+  // TEMPORARY test aid (off unless VOICE_DEBUG=1): last transcripts in the private dev panel, memory only.
+  voiceDebug: env.VOICE_DEBUG === '1',
   // Optional AI reader (Fortytwo): suggestions only; rules and exchange data decide.
   ...(env.FORTYTWO_API_KEY
     ? {
