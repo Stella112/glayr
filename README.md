@@ -1,16 +1,63 @@
-# Glayr
+<div align="center">
 
-> **Your phone can be faked. Your glasses can't.**
+# ◐◑ GLAYR
 
-Glayr is a money-safety app for crypto users that lives in **Telegram** and on **Even Realities G2** smart glasses.
-Whenever money is at risk, the glasses show one line of truth taken straight from the exchange, the payment
-provider or the public scam lists — never from a screenshot, a caller or a chat message.
+### Your phone can be faked. Your glasses can't.
 
-Built for the **Heads Up: Even Realities Hackathon** (DoraHacks) · Tracks: **03 Exchanges & Stocks** (main),
-**01 Messaging & News**, **Best Telegram integration**.
+Money-safety for crypto users, in **Telegram** and on **Even Realities G2** smart glasses.
+When money is at risk, the lens shows one line of truth, checked against your exchange, your bank payment and the
+chain — never a screenshot, a caller or a chat message.
 
-> **Testnet, demo and sandbox only.** Glayr never touches real funds. A startup guard refuses to boot against
-> any mainnet host, live payment key or withdraw-capable exchange key.
+**[Live site](https://glayr.xyz)** · **[Open @Glayrbot](https://t.me/Glayrbot)** ·
+**[Verify a receipt](https://glayr.xyz/verify)** · **[Demo video (2:34)](#demo-video)** ·
+**[Quick start](#try-it-in-two-minutes)**
+
+![Even AI answers. Glayr verifies.](docs/media/hero.jpg)
+
+**Heads Up: Even Realities Hackathon** · Track 03 Exchanges & Stocks · Track 01 Messaging & News · Best Telegram
+integration · **testnet, demo and sandbox only**
+
+</div>
+
+> **What Glayr does that Even AI can't:** Even AI answers questions; Glayr checks your money against the source of
+> truth — your exchange, your bank payment and the chain — and only lets your exchange orders live while you are
+> actually wearing the glasses.
+
+---
+
+## The wow moment: glasses off, orders off
+
+![Glasses off → OKX cancels both orders by itself → away report](docs/media/trade.gif)
+
+Glayr renews OKX's **own** dead man's switch (`cancel-all-after`) only while the glasses are worn. Take them off — or
+let the phone die, or kill Glayr's server — and **the exchange cancels your orders by itself**. Stops are kept and
+tightened, and you get an away report when you're back. _Recorded live from the Even Hub simulator against OKX demo
+trading; the real API went from 2 open orders to 0._
+
+## One day with Glayr
+
+|                                                                                                                                                             |                                                                                                                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Setup](docs/media/setup.jpg) **Setup in a minute.** `/setup` → the glasses show a 6-digit code → Mini App → OKX demo key (withdraw keys refused).         | ![Guard](docs/media/guard.jpg) **11:00 · fake "Bybit support".** Forward it; in **0.83 s** the lens says _fake support · no withdrawal pending_ (checked on OKX). Hold = SOS. |
+| ![Pay](docs/media/pay.jpg) **14:00 · P2P sale.** Screenshot → _no money_. Real Paystack payment, right name → _paid, hold to release_. Reused → caught.     | ![Meet](docs/media/meet.jpg) **17:00 · in person.** 25 tUSDT on BNB testnet: detected, 12 confirmations, right sender — read straight from the chain.                         |
+| ![Voice](docs/media/voice.jpg) **Voice, wearer only.** "Glasses, disarm" · voice orders · Fed headline → entries pause · Shield flags fake admins in 0.2 s. | ![Proof](docs/media/proof.jpg) **Proof.** Every verdict, release and deal is a signed, forward-protected receipt anyone can verify at glayr.xyz/verify.                       |
+
+## Try it in two minutes
+
+1. Open **[@Glayrbot](https://t.me/Glayrbot)** in Telegram and send `/setup`.
+2. Run the glasses app in the Even Hub simulator ([Setup](#setup-clone--simulator) below) — it shows a 6-digit code;
+   enter it in the Mini App.
+3. Forward any "support" message to the bot, `/arm` a trading session, or `/p2p 250000 Ada Okafor` to see Release.
+4. Check any receipt at **[glayr.xyz/verify](https://glayr.xyz/verify)**.
+
+## Demo video
+
+**GLAYR demo (2:34)** — live simulator footage, real Telegram, OKX demo, Paystack test and BNB Chain testnet data. The
+video file is attached to the DoraHacks submission.
+
+> **Testnet, demo and sandbox only.** Glayr never touches real funds. A startup guard refuses to boot against any
+> mainnet host, live payment key or withdraw-capable exchange key. Mocked parts are labelled **MOCK** everywhere (see
+> [What is real vs mocked](#what-is-real-vs-mocked)).
 
 ---
 
