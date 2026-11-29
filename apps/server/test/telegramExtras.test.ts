@@ -112,3 +112,21 @@ describe('Glayr Pro (Telegram Stars)', () => {
     ).toBeUndefined();
   });
 });
+
+describe('voice wake word variants', () => {
+  it('accepts common spellings of "Glayr" before a command, not ordinary speech', async () => {
+    const { voiceTradeCommand, voiceOrderCommand, voiceShape } = await import('../src/runtime.ts');
+    for (const said of ['Glayr, disarm.', 'Clair disarm', 'Glare disarm!', 'Claire, dis arm']) {
+      expect(voiceTradeCommand(said)).toBe('disarm');
+    }
+    expect(voiceTradeCommand('Clare, kill.')).toBe('kill');
+    expect(voiceTradeCommand('please disarm the alarm')).toBeUndefined();
+    expect(voiceOrderCommand('Glayr. Buy 0.001 at 45,000.')).toEqual({
+      side: 'buy',
+      sz: '0.001',
+      px: '45000',
+    });
+    expect(voiceShape('hello there')).toEqual({ wake: false, command: false });
+    expect(voiceShape('Clair, disarm')).toEqual({ wake: true, command: true });
+  });
+});

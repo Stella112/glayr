@@ -643,7 +643,13 @@ export class GlayrRuntime {
    * "unknown", so the dev panel's SIMULATED speaker signal stands in. Audio is streamed, never stored.
    */
   /** Voice diagnostics for the dev panel: counts only, never transcript text. */
-  private voiceCounts = { frames: 0, framesDropped: 0, transcripts: 0, lastFrameAt: 0 };
+  private voiceCounts = {
+    frames: 0,
+    framesDropped: 0,
+    transcripts: 0,
+    lastFrameAt: 0,
+    last: undefined as { wake: boolean; command: boolean } | undefined,
+  };
   voiceStats(): {
     micWanted: boolean;
     sttConfigured: boolean;
@@ -651,6 +657,7 @@ export class GlayrRuntime {
     framesDropped: number;
     transcripts: number;
     lastFrameAgoS: number | null;
+    lastHeard: { wake: boolean; command: boolean } | null;
   } {
     const c = this.voiceCounts;
     return {
@@ -660,6 +667,7 @@ export class GlayrRuntime {
       framesDropped: c.framesDropped,
       transcripts: c.transcripts,
       lastFrameAgoS: c.lastFrameAt ? Math.round((this.d.now() - c.lastFrameAt) / 1000) : null,
+      lastHeard: c.last ?? null,
     };
   }
 
@@ -685,6 +693,7 @@ export class GlayrRuntime {
   /** A final transcript. It is checked for the code word and then dropped: never logged or stored. */
   async onTranscript(text: string): Promise<void> {
     this.voiceCounts.transcripts++;
+    this.voiceCounts.last = voiceShape(text);
     const roles = this.roles;
     this.roles = { self: 0, other: 0, unknown: 0 };
     if (this.ownerTgId === undefined) return;
@@ -2339,27 +2348,45 @@ export class GlayrRuntime {
   }
 }
 
-/** "Glayr disarm" / "Glayr kill" (also "glare", a common speech-to-text spelling), else undefined. */
+/**
+ * The wake word "Glayr" is not a dictionary word, so speech-to-text spells it several ways even with keyterm
+ * boosting. These sound-alikes are accepted; a command word must follow directly, and only the wearer's voice
+ * counts, so ordinary speech does not trigger anything.
+ */
+const WAKE = String.raw`(?:glayr|glare|glares|glair|glaire|gleir|glyr|glyer|gler|clair|claire|clare|glay|glayer)`;
+
 /**
  * "Glayr buy 0.001 at 45000" / "Glayr sell 0.002 at 61,500" → an order request, else undefined.
- * Numbers must be spoken as digits (the speech-to-text formats them); anything else is ignored.
+ * Numbers must arrive as digits (Deepgram numerals=true); anything else is ignored.
  */
 export function voiceOrderCommand(
   text: string,
 ): { side: 'buy' | 'sell'; sz: string; px: string } | undefined {
   const t = text.toLowerCase().replace(/,(?=\d{3}\b)/g, '');
   const m = t.match(
-    /\b(?:glayr|glare|glair|gleir)[\s,]+(buy|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b/,
+    new RegExp(
+      String.raw`\b${WAKE}[\s,.!]+(buy|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b`,
+    ),
   );
   if (!m) return undefined;
   return { side: m[1] as 'buy' | 'sell', sz: m[2]!, px: m[3]! };
 }
 
+/** "Glayr disarm" / "Glayr kill" / "Glayr cancel all", else undefined. */
 export function voiceTradeCommand(text: string): 'disarm' | 'kill' | undefined {
   const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
-  const m = t.match(/\b(?:glayr|glare|glair|gleir)\s+(disarm|kill|cancel all)\b/);
+  const m = t.match(new RegExp(String.raw`\b${WAKE}\s+(disarm|dis arm|kill|cancel all)\b`));
   if (!m) return undefined;
-  return m[1] === 'disarm' ? 'disarm' : 'kill';
+  return m[1] === 'kill' || m[1] === 'cancel all' ? 'kill' : 'disarm';
+}
+
+/** Dev diagnostics: what kind of thing was heard, as flags only (no words are kept). */
+export function voiceShape(text: string): { wake: boolean; command: boolean } {
+  const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
+  return {
+    wake: new RegExp(String.raw`\b${WAKE}\b`).test(t),
+    command: /\b(disarm|dis arm|kill|cancel all|buy|sell)\b/.test(t),
+  };
 }
 
 const ACCOUNT_CLAIMS: readonly AccountClaim[] = [
