@@ -685,6 +685,19 @@ export class GlayrRuntime {
       this.notifyOwner(`Voice: ${cmd === 'kill' ? await this.kill() : await this.disarm()}`);
       return;
     }
+    // Voice orders: only in the wearer's own voice, and through the same path as /order (armed only; big
+    // orders still need the two-key confirm on the glasses).
+    const order = voiceOrderCommand(text);
+    if (order) {
+      if (!wearer) {
+        audit(this.d.db, 'voice', 'ORDER_NOT_WEARER', { roles, simulated }, this.d.now());
+        this.notifyOwner('A voice order was heard, but not in your own voice. Nothing placed.');
+        return;
+      }
+      audit(this.d.db, 'voice', 'ORDER', { side: order.side, simulated }, this.d.now());
+      this.notifyOwner(`Voice order: ${await this.requestOrder(order.side, order.sz, order.px)}`);
+      return;
+    }
     const row = this.d.db
       .prepare('SELECT code_word_hash h FROM users WHERE tg_user_id = ?')
       .get(this.ownerTgId) as { h: string | null } | undefined;
@@ -2297,6 +2310,21 @@ export class GlayrRuntime {
 }
 
 /** "Glayr disarm" / "Glayr kill" (also "glare", a common speech-to-text spelling), else undefined. */
+/**
+ * "Glayr buy 0.001 at 45000" / "Glayr sell 0.002 at 61,500" → an order request, else undefined.
+ * Numbers must be spoken as digits (the speech-to-text formats them); anything else is ignored.
+ */
+export function voiceOrderCommand(
+  text: string,
+): { side: 'buy' | 'sell'; sz: string; px: string } | undefined {
+  const t = text.toLowerCase().replace(/,(?=\d{3}\b)/g, '');
+  const m = t.match(
+    /\b(?:glayr|glare|glair|gleir)[\s,]+(buy|sell)\s+(\d+(?:\.\d+)?)\s*(?:btc|bitcoin)?\s+(?:at|@|for)\s+\$?(\d+(?:\.\d+)?)\b/,
+  );
+  if (!m) return undefined;
+  return { side: m[1] as 'buy' | 'sell', sz: m[2]!, px: m[3]! };
+}
+
 export function voiceTradeCommand(text: string): 'disarm' | 'kill' | undefined {
   const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
   const m = t.match(/\b(?:glayr|glare|glair|gleir)\s+(disarm|kill|cancel all)\b/);

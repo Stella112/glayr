@@ -5,7 +5,13 @@ import type { ServerToGlasses } from '@glayr/shared';
 import { openDb, setTrustedContact, type DB } from '../src/db.ts';
 import { TradeEngine, type DeadMansSwitchExchange } from '../src/engines/trade.ts';
 import { MockWalletHistoryAdapter } from '../src/engines/truth.ts';
-import { GlayrRuntime, maskEvidence, REFUSED_SHOW_MS, voiceTradeCommand } from '../src/runtime.ts';
+import {
+  GlayrRuntime,
+  maskEvidence,
+  REFUSED_SHOW_MS,
+  voiceOrderCommand,
+  voiceTradeCommand,
+} from '../src/runtime.ts';
 import { ReceiptStore } from '../src/receipts.ts';
 import { hashCodeWord } from '../src/secretBox.ts';
 import type { WatchReport } from '../src/engines/watch.ts';
@@ -720,6 +726,26 @@ describe('spoken SOS code word (P1-4)', () => {
     await say(id, 'self', 'Glayr, disarm.');
     expect(sent.at(-1)!.text).toContain('Voice: Disarmed.');
     expect(ex.disarms).toBe(1);
+  });
+
+  it('voice orders: parsed only with the wake word, and refused in another voice', async () => {
+    expect(voiceOrderCommand('Glayr, buy 0.001 at 45,000')).toEqual({
+      side: 'buy',
+      sz: '0.001',
+      px: '45000',
+    });
+    expect(voiceOrderCommand('glare sell 0.002 BTC for $61500.5')).toEqual({
+      side: 'sell',
+      sz: '0.002',
+      px: '61500.5',
+    });
+    expect(voiceOrderCommand('buy 0.001 at 45000')).toBeUndefined();
+    expect(voiceOrderCommand('Glayr buy some bitcoin')).toBeUndefined();
+    const id = setup();
+    await say(id, 'other', 'Glayr buy 0.001 at 45000');
+    expect(sent.at(-1)!.text).toContain('not in your own voice. Nothing placed.');
+    await say(id, 'self', 'Glayr buy 0.001 at 45000');
+    expect(sent.at(-1)!.text).toMatch(/^Voice order: /);
   });
 
   it('voiceTradeCommand reads only the wake word + command', () => {
