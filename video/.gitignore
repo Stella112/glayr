@@ -1,0 +1,9 @@
+footage/
+*.mp4
+frames/
+.tgprofile/
+tg_cmd.jsonl
+assets/real-*
+assets/receipts.json
+assets/hud-*
+comp/clips/

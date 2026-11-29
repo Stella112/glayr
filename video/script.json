@@ -1,0 +1,46 @@
+{
+  "voice": "en-US-AndrewMultilingualNeural",
+  "rate": "+7%",
+  "scenes": [
+    {
+      "id": "hook",
+      "vo": "In 2025, Americans reported eleven point four billion dollars in crypto fraud losses to the FBI. Most of it started with a screen they trusted."
+    },
+    {
+      "id": "what",
+      "vo": "Even AI can answer your questions. Glayr checks your money against the source of truth, your exchange, your bank and the chain, and only lets your orders live while you're actually wearing the glasses."
+    },
+    {
+      "id": "setup",
+      "vo": "Setup takes a minute. Send slash setup to the Glayr bot. The glasses show a six-digit code. Type it into the Telegram Mini App. Add an OKX demo key with read and trade only. Glayr refuses any key that can withdraw. Then pick a trusted contact and a secret SOS word."
+    },
+    {
+      "id": "trade",
+      "vo": "Now, one day with Maris, a trader and P2P merchant. Nine a.m. She arms Glayr on OKX demo and places two orders. Glasses off for breakfast, and OKX cancels both orders by itself, using the exchange's own kill switch. Glasses back on: an away report. Even if Glayr's server died, her orders wouldn't outlive her attention."
+    },
+    {
+      "id": "guard",
+      "vo": "Eleven a.m. A stranger says he's Bybit support, and a withdrawal is pending. She forwards it to Glayr. In under two seconds her lens says: fake support. No withdrawal pending, checked against her own account. A tap marks it. A hold sends an SOS to her trusted contact."
+    },
+    {
+      "id": "pay",
+      "vo": "Two p.m. A P2P buyer sends a payment screenshot. Glayr says: no money, don't release. Then the real Paystack payment lands, right amount, right name: paid, name matches. Hold to release. A third-party payer? Wrong name. A reused payment? Caught."
+    },
+    {
+      "id": "meet",
+      "vo": "Five p.m. She sells in person. Twenty-five test USDT on BNB Chain testnet: detected, twelve confirmations, from the agreed wallet. Here it is on the explorer. Only then does her lens say: hand it over."
+    },
+    {
+      "id": "voice",
+      "vo": "Glayr listens, but only to the wearer. Glasses, disarm: done. Glasses, buy point zero zero one at fifty thousand: placed. If a Fed headline breaks, new entries pause. In her trading group, Glayr Shield flagged a fake admin in a fifth of a second."
+    },
+    {
+      "id": "proof",
+      "vo": "Every verdict, release and deal is a signed receipt anyone can verify. Under the hood: OKX and Binance demo, Bybit testnet, Paystack, BNB Chain, Deepgram, and an AI reader that suggests but never decides. No withdrawal keys. Testnet only."
+    },
+    {
+      "id": "close",
+      "vo": "Glayr. Your phone can be faked. Your glasses can't."
+    }
+  ]
+}
