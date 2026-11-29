@@ -264,6 +264,46 @@ export class OkxDemoAdapter {
   }
 
   /**
+   * "Tighten stops": moves each pending protective stop (ordType conditional, with slTriggerPx) on this instrument
+   * to pct% from the last price, only if that is closer than where it is now (never loosens). Market exit kept.
+   * VERIFIED (live, fixtures/okx/amend-stop.json): POST /api/v5/trade/amend-algos {instId, algoId, newSlTriggerPx,
+   *   newSlOrdPx "-1"} → code 0; orders-algo-pending then shows the new slTriggerPx (state live).
+   *   Path/param names from python-okx consts AMEND_ALGO_ORDER and Trade.amend_algo_order.
+   */
+  async tightenProtectiveStops(pct: number): Promise<{ tightened: number }> {
+    if (!(pct > 0 && pct < 50)) throw new Error('tighten pct must be between 0 and 50');
+    const last = await this.lastPrice();
+    if (!last) return { tightened: 0 };
+    const rows = await this.request<{
+      algoId: string;
+      instId: string;
+      side: string;
+      slTriggerPx?: string;
+    }>('GET', `/api/v5/trade/orders-algo-pending?ordType=conditional&instId=${this.asset}`);
+    let tightened = 0;
+    for (const r of rows) {
+      const cur = Number(r.slTriggerPx);
+      if (r.instId !== this.asset || !(cur > 0)) continue;
+      // A sell stop protects a long (below the price): move it up. A buy stop protects a short: move it down.
+      const target = r.side === 'sell' ? last * (1 - pct / 100) : last * (1 + pct / 100);
+      const closer = r.side === 'sell' ? target > cur : target < cur;
+      if (!closer) continue;
+      try {
+        await this.request('POST', '/api/v5/trade/amend-algos', {
+          instId: this.asset,
+          algoId: r.algoId,
+          newSlTriggerPx: target.toFixed(1),
+          newSlOrdPx: '-1',
+        });
+        tightened += 1;
+      } catch {
+        // Keep going: an untouched stop is still a stop.
+      }
+    }
+    return { tightened };
+  }
+
+  /**
    * Leveraged positions and the nearest liquidation, as % of the mark price.
    * VERIFIED: path python-okx consts POSITION_INFO; empty live response in fixtures/okx/positions-and-algo.json.
    * UNVERIFIED (docs summary only, docs/UNVERIFIED.md): field names liqPx / markPx; read defensively.

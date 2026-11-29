@@ -1002,6 +1002,9 @@ export class GlayrRuntime {
               ...(r.protectiveStops !== undefined
                 ? [`• protective stops kept: ${r.protectiveStops}`]
                 : []),
+              ...(r.stopsTightened !== undefined
+                ? [`• stops tightened when the glasses came off: ${r.stopsTightened}`]
+                : []),
               ...(r.liquidationDistancePct !== undefined
                 ? [`• nearest liquidation ${r.liquidationDistancePct.toFixed(1)}% from mark price`]
                 : []),

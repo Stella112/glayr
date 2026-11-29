@@ -62,6 +62,8 @@ export interface DeadMansSwitchExchange {
   snapshot(): Promise<MarketSnapshot>;
   /** Optional: re-place protective stops after a cancel (Binance countdown also cancels algo orders). */
   restoreProtectiveStops?(): Promise<{ restored: number }>;
+  /** Optional: move protective stops closer to the price (pct below/above it) when the user goes away. */
+  tightenProtectiveStops?(pct: number): Promise<{ tightened: number }>;
 }
 
 export interface TradeConfig {
@@ -74,6 +76,8 @@ export interface TradeConfig {
   maxSessionS?: number;
   /** Refuse to arm with more open orders than this. */
   maxOpenOrders?: number;
+  /** When the glasses come off, tighten protective stops to this % from the price (off when absent). */
+  tightenStopsPct?: number;
 }
 
 export interface AwayReport {
@@ -87,6 +91,8 @@ export interface AwayReport {
   openOrdersNow: number;
   positionsOpen: number;
   stopsRestored?: number;
+  /** Protective stops moved closer to the price when the glasses came off. */
+  stopsTightened?: number;
   /** Asked from the exchange right after the cancel: regular orders still open (should be 0). */
   openOrdersAfterCancel?: number;
   /** Protective stops still pending on the exchange. */
@@ -393,6 +399,8 @@ export class TradeEngine {
     });
   }
 
+  private awayStopsTightened: number | undefined;
+
   private async goAway(cause: AwayCause, now: number): Promise<void> {
     this.setState('AWAY');
     this.awayStartedAt = now;
@@ -409,6 +417,17 @@ export class TradeEngine {
       // The exchange-side timer is still running without heartbeats, so it will cancel within the window.
       this.awayCancelled = 0;
       this.awayCancelFailed = true;
+    }
+    // "Tighten stops" on take-off: protective stops (kept by the exchange) move closer to the price.
+    this.awayStopsTightened = undefined;
+    if (this.cfg.tightenStopsPct && this.exchange.tightenProtectiveStops) {
+      try {
+        this.awayStopsTightened = (
+          await this.exchange.tightenProtectiveStops(this.cfg.tightenStopsPct)
+        ).tightened;
+      } catch {
+        this.awayStopsTightened = 0;
+      }
     }
     // Exchange-confirmed: ask what is still open right after the cancel.
     try {
@@ -455,6 +474,7 @@ export class TradeEngine {
       openOrdersNow: after?.openOrders ?? 0,
       positionsOpen: after?.positionsOpen ?? 0,
       ...(stopsRestored !== undefined ? { stopsRestored } : {}),
+      ...(this.awayStopsTightened !== undefined ? { stopsTightened: this.awayStopsTightened } : {}),
       ...(this.awayAfterCancel ? { openOrdersAfterCancel: this.awayAfterCancel.openOrders } : {}),
       ...(after?.protectiveStops !== undefined ? { protectiveStops: after.protectiveStops } : {}),
       ...(after?.liquidationDistancePct !== undefined

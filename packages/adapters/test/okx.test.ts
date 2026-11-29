@@ -138,6 +138,32 @@ describe('checkReady', () => {
   });
 });
 
+describe('tightenProtectiveStops', () => {
+  it('moves stops closer to the price only (never looser), with a market exit', async () => {
+    const { ad, calls } = mk([
+      { code: '0', msg: '', data: [{ last: '60000' }] },
+      {
+        code: '0',
+        msg: '',
+        data: [
+          { algoId: 'far', instId: 'BTC-USDT', side: 'sell', slTriggerPx: '30000' },
+          { algoId: 'close', instId: 'BTC-USDT', side: 'sell', slTriggerPx: '59500' },
+          { algoId: 'short', instId: 'BTC-USDT', side: 'buy', slTriggerPx: '90000' },
+          { algoId: 'other', instId: 'ETH-USDT', side: 'sell', slTriggerPx: '1000' },
+        ],
+      },
+      { code: '0', msg: '', data: [{ algoId: 'far', sCode: '0' }] },
+      { code: '0', msg: '', data: [{ algoId: 'short', sCode: '0' }] },
+    ]);
+    expect(await ad.tightenProtectiveStops(2)).toEqual({ tightened: 2 });
+    const amends = calls.filter((c) => c.url.endsWith('/api/v5/trade/amend-algos'));
+    expect(amends.map((c) => JSON.parse(c.body!))).toEqual([
+      { instId: 'BTC-USDT', algoId: 'far', newSlTriggerPx: '58800.0', newSlOrdPx: '-1' },
+      { instId: 'BTC-USDT', algoId: 'short', newSlTriggerPx: '61200.0', newSlOrdPx: '-1' },
+    ]);
+  });
+});
+
 describe('cancelAllNow and snapshot', () => {
   it('cancels every pending order and counts successes', async () => {
     const { ad, calls } = mk([

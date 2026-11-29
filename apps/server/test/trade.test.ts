@@ -33,6 +33,7 @@ class FakeExchange implements DeadMansSwitchExchange {
     }
   }
   restoreProtectiveStops?: () => Promise<{ restored: number }>;
+  tightenProtectiveStops?: (pct: number) => Promise<{ tightened: number }>;
 
   async checkReady() {
     this.calls.push('checkReady');
@@ -223,6 +224,38 @@ describe('AWAY and RETURNING', () => {
     });
     await engine.tick(t + 40 * S);
     expect(ex.calls).not.toContain('heartbeat:60');
+  });
+
+  it('tighten stops on take-off: called after the cancel, reported on return', async () => {
+    const tightenEx = new FakeExchange();
+    const pcts: number[] = [];
+    tightenEx.tightenProtectiveStops = async (pct: number) => {
+      tightenEx.calls.push('tightenStops');
+      pcts.push(pct);
+      return { tightened: 1 };
+    };
+    const e2 = new TradeEngine(tightenEx, { ...CFG, tightenStopsPct: 2 });
+    const ev: TradeEvent[] = [];
+    e2.onEvent((x) => ev.push(x));
+    await e2.presence(true, 'simulated', t);
+    await e2.arm(t);
+    tightenEx.calls = [];
+    await e2.presence(false, 'simulated', t + 5 * S);
+    expect(tightenEx.calls).toEqual(['snapshot', 'cancelAllNow', 'tightenStops', 'snapshot']);
+    expect(pcts).toEqual([2]);
+    await e2.presence(true, 'simulated', t + 60 * S);
+    const rep = ev.find((x) => x.type === 'AWAY_REPORT');
+    expect(rep && rep.type === 'AWAY_REPORT' ? rep.report.stopsTightened : undefined).toBe(1);
+  });
+
+  it('no tighten setting → stops are left alone', async () => {
+    let called = false;
+    ex.tightenProtectiveStops = async () => {
+      called = true;
+      return { tightened: 0 };
+    };
+    await engine.presence(false, 'simulated', t + 5 * S);
+    expect(called).toBe(false);
   });
 
   it('wear source lost while ARMED → AWAY', async () => {

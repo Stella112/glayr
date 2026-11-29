@@ -1,0 +1,223 @@
+{
+  "probedAt": "2026-11-29T13:54:50.691Z",
+  "last": 59662.2,
+  "log": [
+    {
+      "label": "place stop-loss sell (algo) at 50% of price",
+      "path": "/api/v5/trade/order-algo",
+      "body": {
+        "instId": "BTC-USDT",
+        "tdMode": "cash",
+        "side": "sell",
+        "ordType": "conditional",
+        "sz": "0.0001",
+        "slTriggerPx": "29831.1",
+        "slOrdPx": "-1"
+      },
+      "code": "0",
+      "msg": "",
+      "data": [
+        {
+          "algoClOrdId": "",
+          "algoId": "4142565938947502081",
+          "clOrdId": "",
+          "sCode": "0",
+          "sMsg": "",
+          "tag": ""
+        }
+      ]
+    },
+    {
+      "label": "pending before",
+      "path": "/api/v5/trade/orders-algo-pending?ordType=conditional&instId=BTC-USDT",
+      "body": null,
+      "code": "0",
+      "msg": "",
+      "data": [
+        {
+          "activePx": "",
+          "actualPx": "",
+          "actualSide": "",
+          "actualSz": "0",
+          "advChaseParams": [],
+          "advanceOrdType": "",
+          "aggressiveness": "",
+          "algoClOrdId": "",
+          "algoId": "4142565938947502081",
+          "amendPxOnTriggerType": "0",
+          "attachAlgoOrds": [],
+          "cTime": "1795960485624",
+          "callbackRatio": "",
+          "callbackSpread": "",
+          "ccy": "BTC",
+          "chaseType": "",
+          "chaseVal": "",
+          "clOrdId": "",
+          "closeFraction": "",
+          "failCode": "0",
+          "instId": "BTC-USDT",
+          "instType": "SPOT",
+          "isTradeBorrowMode": "",
+          "last": "59662.2",
+          "lever": "",
+          "linkedOrd": {
+            "ordId": ""
+          },
+          "lmtOrderNumber": "",
+          "maxChaseType": "",
+          "maxChaseVal": "",
+          "moveTriggerPx": "",
+          "ordId": "",
+          "ordIdList": [],
+          "ordPx": "",
+          "ordType": "conditional",
+          "posSide": "net",
+          "pxLimit": "",
+          "pxSpread": "",
+          "pxVar": "",
+          "quickMgnType": "",
+          "reduceOnly": "false",
+          "side": "sell",
+          "slOrdPx": "-1",
+          "slTriggerPx": "29831.1",
+          "slTriggerPxType": "last",
+          "state": "live",
+          "subAlgoIdList": [],
+          "sz": "0.0001",
+          "szLimit": "",
+          "tag": "",
+          "tdMode": "cash",
+          "tgtCcy": "",
+          "timeInterval": "",
+          "tpOrdPx": "",
+          "tpTriggerPx": "",
+          "tpTriggerPxType": "",
+          "tradeQuoteCcy": "USDT",
+          "triggerParams": [],
+          "triggerPx": "",
+          "triggerPxType": "",
+          "triggerTime": "",
+          "uTime": "1795960485624"
+        }
+      ]
+    },
+    {
+      "label": "amend: tighten stop to 60% of price",
+      "path": "/api/v5/trade/amend-algos",
+      "body": {
+        "instId": "BTC-USDT",
+        "algoId": "4142565938947502081",
+        "newSlTriggerPx": "35797.3",
+        "newSlOrdPx": "-1"
+      },
+      "code": "0",
+      "msg": "",
+      "data": [
+        {
+          "algoClOrdId": "",
+          "algoId": "4142565938947502081",
+          "reqId": "",
+          "sCode": "0",
+          "sMsg": ""
+        }
+      ]
+    },
+    {
+      "label": "pending after",
+      "path": "/api/v5/trade/orders-algo-pending?ordType=conditional&instId=BTC-USDT",
+      "body": null,
+      "code": "0",
+      "msg": "",
+      "data": [
+        {
+          "activePx": "",
+          "actualPx": "",
+          "actualSide": "",
+          "actualSz": "0",
+          "advChaseParams": [],
+          "advanceOrdType": "",
+          "aggressiveness": "",
+          "algoClOrdId": "",
+          "algoId": "4142565938947502081",
+          "amendPxOnTriggerType": "0",
+          "attachAlgoOrds": [],
+          "cTime": "1795960485624",
+          "callbackRatio": "",
+          "callbackSpread": "",
+          "ccy": "BTC",
+          "chaseType": "",
+          "chaseVal": "",
+          "clOrdId": "",
+          "closeFraction": "",
+          "failCode": "0",
+          "instId": "BTC-USDT",
+          "instType": "SPOT",
+          "isTradeBorrowMode": "",
+          "last": "59662.2",
+          "lever": "",
+          "linkedOrd": {
+            "ordId": ""
+          },
+          "lmtOrderNumber": "",
+          "maxChaseType": "",
+          "maxChaseVal": "",
+          "moveTriggerPx": "",
+          "ordId": "",
+          "ordIdList": [],
+          "ordPx": "",
+          "ordType": "conditional",
+          "posSide": "net",
+          "pxLimit": "",
+          "pxSpread": "",
+          "pxVar": "",
+          "quickMgnType": "",
+          "reduceOnly": "false",
+          "side": "sell",
+          "slOrdPx": "-1",
+          "slTriggerPx": "35797.3",
+          "slTriggerPxType": "last",
+          "state": "live",
+          "subAlgoIdList": [],
+          "sz": "0.0001",
+          "szLimit": "",
+          "tag": "",
+          "tdMode": "cash",
+          "tgtCcy": "",
+          "timeInterval": "",
+          "tpOrdPx": "",
+          "tpTriggerPx": "",
+          "tpTriggerPxType": "",
+          "tradeQuoteCcy": "USDT",
+          "triggerParams": [],
+          "triggerPx": "",
+          "triggerPxType": "",
+          "triggerTime": "",
+          "uTime": "1795960486794"
+        }
+      ]
+    },
+    {
+      "label": "cleanup",
+      "path": "/api/v5/trade/cancel-algos",
+      "body": [
+        {
+          "instId": "BTC-USDT",
+          "algoId": "4142565938947502081"
+        }
+      ],
+      "code": "0",
+      "msg": "",
+      "data": [
+        {
+          "algoClOrdId": "",
+          "algoId": "4142565938947502081",
+          "clOrdId": "",
+          "sCode": "0",
+          "sMsg": "",
+          "tag": ""
+        }
+      ]
+    }
+  ],
+  "tightened": "35797.3"
+}

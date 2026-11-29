@@ -127,6 +127,10 @@ const trade = new TradeEngine(tradeEx, {
   presenceTimeoutS: num('PRESENCE_TIMEOUT_S', 15),
   explicitRearm: true,
   maxSessionS: num('TRADE_MAX_SESSION_MIN', 120) * 60,
+  // "Tighten stops" on take-off (OKX; % from the price). 0 turns it off.
+  ...(num('TRADE_TIGHTEN_STOPS_PCT', 2) > 0
+    ? { tightenStopsPct: num('TRADE_TIGHTEN_STOPS_PCT', 2) }
+    : {}),
   ...(env.TRADE_MAX_OPEN_ORDERS ? { maxOpenOrders: num('TRADE_MAX_OPEN_ORDERS', 10) } : {}),
 });
 
