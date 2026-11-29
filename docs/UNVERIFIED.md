@@ -45,4 +45,4 @@ to "Verified".
 | OKX amend-algos for stop-loss (official page not fetched past its size cap) | Trade tighten stops | live demo call, fixtures/okx/amend-stop.json | verified live 2026-11-29 |
 | Telegram receipt widgets: sendWidget → 400 INPUT_MEDIA_WIDGET_NOT_ALLOWED for this bot (how to enable is not in the Bot API types) | Receipts | live call 2026-11-29 | protected text receipt used instead |
 | Telegram Stars subscription: invoice link created; payment not made (real money) | Glayr Pro | Bot API types | not paid |
-| Shield ephemeral warning: not yet tried in a real group | Shield | Bot API types | live group test pending |
+| Shield ephemeral warning: lookalike alert, Ban and Ignore tested live 2026-11-29; the ephemeral warning to a targeted member not yet (second test account spam-limited by Telegram) | Shield | Bot API types + unit tests | needs an account allowed to post |
