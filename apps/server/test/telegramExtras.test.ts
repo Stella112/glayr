@@ -151,3 +151,12 @@ describe('voice: split sentences and protective commands on their own', () => {
     expect(voiceTradeCommand('disarm now', false)).toBeUndefined();
   });
 });
+
+describe('voice: "this arm" mishearing', () => {
+  it('counts only alone or after the wake word', async () => {
+    const { voiceTradeCommand } = await import('../src/runtime.ts');
+    expect(voiceTradeCommand('This arm.')).toBe('disarm');
+    expect(voiceTradeCommand('Glasses, this arm')).toBe('disarm');
+    expect(voiceTradeCommand('this arm hurts a lot')).toBeUndefined();
+  });
+});

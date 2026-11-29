@@ -2393,13 +2393,15 @@ export function voiceTradeCommand(
     .replace(/[^a-z ]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const cmd = String.raw`(disarm|dis arm|kill|kill all|cancel all)`;
+  // "disarm" is often heard as "dis arm" / "this arm"; those count only right after a wake word or as the whole
+  // utterance, never inside a longer sentence.
+  const cmd = String.raw`(disarm|dis arm|this arm|kill|kill all|cancel all)`;
   const m =
     t.match(new RegExp(String.raw`\b${WAKE}\s+${cmd}\b`)) ??
     t.match(new RegExp(String.raw`^${cmd}$`)) ??
     (wokenRecently ? t.match(new RegExp(String.raw`^${cmd}\b`)) : null);
   if (!m) return undefined;
-  return m[1] === 'disarm' || m[1] === 'dis arm' ? 'disarm' : 'kill';
+  return m[1] === 'kill' || m[1] === 'kill all' || m[1] === 'cancel all' ? 'kill' : 'disarm';
 }
 
 /** How long a lone wake word keeps the next command valid (speech-to-text may split the sentence). */
@@ -2410,7 +2412,7 @@ export function voiceShape(text: string): { wake: boolean; command: boolean } {
   const t = text.toLowerCase().replace(/[^a-z ]+/g, ' ');
   return {
     wake: new RegExp(String.raw`\b${WAKE}\b`).test(t),
-    command: /\b(disarm|dis arm|kill|cancel all|buy|sell)\b/.test(t),
+    command: /\b(disarm|dis arm|this arm|kill|cancel all|buy|sell)\b/.test(t),
   };
 }
 

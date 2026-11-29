@@ -20,7 +20,7 @@ export const DEEPGRAM_LISTEN_URL =
   // docs/keyterm (Nova-3 streaming; repeat `keyterm=` per term; 500-token limit). Digits are needed for voice
   // orders ("Glayr buy 0.001 at 45000"); "Glayr" is not a dictionary word, so it is boosted.
   '&interim_results=false&smart_format=true&numerals=true' +
-  '&keyterm=Glayr&keyterm=CPI&keyterm=FOMC';
+  '&keyterm=Glayr&keyterm=Glasses&keyterm=disarm&keyterm=CPI&keyterm=FOMC';
 
 /** What the server needs from any STT engine (Deepgram now; AssemblyAI could implement the same). */
 export interface SttStream {
